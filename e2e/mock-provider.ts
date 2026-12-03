@@ -14,6 +14,18 @@ const concepts = [
   { name: 'Condensation', kind: 'idea', front: 'What is condensation?', back: 'Vapour cooling into droplets.' },
 ];
 
+export const TRANSLATION = 'वाष्पीकरण तब होता है जब सूरज पानी को गर्म करता है।';
+export const STORYBOARD = {
+  title: 'How water becomes vapour',
+  steps: [
+    { caption: 'The sun shines on the lake.', diagram: 'flowchart LR\n  A["Sun"] --> B["Lake"]' },
+    { caption: 'The water warms up and rises as vapour.' },
+  ],
+};
+export const SOURCE_QUESTIONS = [
+  { kind: 'mcq', question: 'Which makes puddles dry up?', choices: ['The sun', 'The moon'], correctIndex: 0, rubric: '', concept: 'c1' },
+];
+
 function quiz(): unknown[] {
   const mcq = (q: string, concept: string) => ({ kind: 'mcq', question: q, choices: ['Heat', 'Cold', 'Wind', 'Salt'], correctIndex: 0, rubric: '', concept });
   return [mcq('What makes water evaporate?', 'c1'), mcq('What forms clouds?', 'c2')];
@@ -35,6 +47,17 @@ function replyFor(body: { system?: string; messages?: { content: unknown }[]; to
     return JSON.stringify({ kind: 'true-false', question: 'Clouds are made of droplets.', choices: ['True', 'False'], correctIndex: 0, explanation: 'Yes!', concept: 'c2' });
   }
   if (system.includes("explanation of one concept")) return JSON.stringify({ score: 1, feedback: 'Great explaining!' });
+  if (system.includes('should learn a chapter, step by step')) {
+    return JSON.stringify([
+      { concept: 'c1', objective: 'I can explain how the sun makes water evaporate', needs: [] },
+      { concept: 'c2', objective: 'I can explain how clouds form', needs: ['c1'] },
+    ]);
+  }
+  if (system.includes('step-by-step storyboard')) return JSON.stringify(STORYBOARD);
+  if (system.includes('You translate a page')) return TRANSLATION;
+  if (system.includes('You explain one word')) return JSON.stringify({ meaning: 'Turning from liquid into gas.', example: 'A puddle dries in the sun.' });
+  if (system.includes("teacher's worksheet") || system.includes('preparing for a test')) return JSON.stringify(SOURCE_QUESTIONS);
+  if (system.includes("check a child's short answer")) return JSON.stringify({ correct: true });
   return TUTOR_ANSWER;
 }
 

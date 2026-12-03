@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import type { Puzzle as PuzzleModel } from '@/types/session';
+import { useCurio } from '@/state/store';
+import { checkShortAnswer } from '@/lib/assessment/answer-match';
 import { Icon } from '@/ui/components/Icon';
 import { Rendered } from '@/ui/components/Rendered';
 
@@ -21,7 +23,23 @@ export function PuzzleCard({
 }): JSX.Element {
   const [picked, setPicked] = useState<number | null>(null);
   const [text, setText] = useState('');
+  const [checking, setChecking] = useState(false);
+  const [unchecked, setUnchecked] = useState(false); // model unreachable: show answer, no score
+  const { settings } = useCurio();
   const answered = picked !== null;
+
+  // Fill-blank: local match first, meaning check only if needed (answer-match.ts).
+  async function checkBlank(): Promise<void> {
+    setChecking(true);
+    try {
+      const ok = await checkShortAnswer(settings.provider, settings.textModel, puzzle.question, puzzle.answer ?? '', text);
+      if (ok === null) setUnchecked(true);
+      else onAnswered?.(ok);
+      setPicked(ok ? puzzle.correctIndex : -1);
+    } finally {
+      setChecking(false);
+    }
+  }
 
   return (
     <div className="curio-card p-5">
@@ -33,7 +51,9 @@ export function PuzzleCard({
       {puzzle.kind === 'fill-blank' ? (
         <div className="flex gap-2">
           <input className="curio-input flex-1" value={text} onChange={(e) => setText(e.target.value)} placeholder="Type your answer…" disabled={answered} />
-          <button className="curio-btn curio-btn-primary" onClick={() => { setPicked(0); onAnswered?.(true); }} disabled={answered || !text.trim()}>Check</button>
+          <button className="curio-btn curio-btn-primary" onClick={() => void checkBlank()} disabled={answered || checking || !text.trim()}>
+            {checking ? 'Checking…' : 'Check'}
+          </button>
         </div>
       ) : (
         <div className="flex flex-col gap-2">
@@ -61,7 +81,10 @@ export function PuzzleCard({
 
       {answered && (
         <div className="mt-4 text-sm text-ink-2">
-          <span className="font-medium text-ink">{picked === puzzle.correctIndex ? 'Nice! ' : 'Good try. '}</span>
+          <span className="font-medium text-ink">{unchecked ? "I couldn't check that one. " : picked === puzzle.correctIndex ? 'Nice! ' : 'Good try. '}</span>
+          {puzzle.kind === 'fill-blank' && puzzle.answer && picked !== puzzle.correctIndex && (
+            <span>The answer is <b>{puzzle.answer}</b>. </span>
+          )}
           <Rendered text={puzzle.explanation} />
         </div>
       )}

@@ -8,7 +8,7 @@ import { retrieve } from '@/lib/rag/retriever';
 import { generateFollowUps } from '@/lib/rag/retriever';
 import { buildChatMessages } from '@/lib/rag/prompt';
 import { buildTutorSystemPrompt, buildWebSystemPrompt, type TutorPromptOptions } from '@/lib/safety/system-prompt';
-import { needsSecondPass, reviewIsSafe } from '@/lib/safety/second-pass';
+import { needsSecondPass, reviewDraft, REVIEW_UNAVAILABLE_REPLY } from '@/lib/safety/second-pass';
 import { callBroker, streamChatText } from '@/lib/llm/client';
 import { keepValidCitations } from '@/lib/rag/citations';
 import type { ChatRequest, WebSource } from '@/types/messages';
@@ -29,7 +29,8 @@ const PROBLEM_QUERY =
 
 export type AnswerResult =
   | { readonly kind: 'answer'; readonly text: string; readonly followUps: string[]; readonly retrieved: RetrievedChunk[]; readonly usage: LlmUsage; readonly arithmeticFlag: boolean }
-  | { readonly kind: 'refusal'; readonly text: string; readonly retrieved: RetrievedChunk[] }
+  // usage is set when a draft was generated and then withheld by the safety review.
+  | { readonly kind: 'refusal'; readonly text: string; readonly retrieved: RetrievedChunk[]; readonly usage?: LlmUsage }
   | { readonly kind: 'web'; readonly text: string; readonly sources: readonly WebSource[]; readonly usage: LlmUsage; readonly searchEntryHtml?: string }
   | { readonly kind: 'error'; readonly error: BrokerError };
 
@@ -76,8 +77,12 @@ export async function produceAnswer(
   if (!res.ok) return { kind: 'error', error: res.error };
 
   let text = keepValidCitations(res.text, new Set(chunks.map((c) => c.chunk.page)));
-  if (reviewed && !(await reviewIsSafe(settings.provider, text))) {
-    text = UNSAFE_REDIRECT;
+  if (reviewed) {
+    const verdict = await reviewDraft(settings.provider, text);
+    // Fail closed: an unreviewed draft is never shown to a young child.
+    if (verdict !== 'safe') {
+      return { kind: 'refusal', text: verdict === 'unsafe' ? UNSAFE_REDIRECT : REVIEW_UNAVAILABLE_REPLY, retrieved: chunks, usage: res.usage };
+    }
   }
 
   const followUps = await generateFollowUps(settings.provider, settings.textModel, chunks, text);
@@ -101,6 +106,6 @@ async function answerFromWeb(settings: Settings, question: string, chapterTitle:
     maxTokens: 700,
   });
   if (!res.ok || !res.text) return null;
-  if (needsSecondPass(settings.ageBand) && !(await reviewIsSafe(settings.provider, res.text))) return null;
+  if (needsSecondPass(settings.ageBand) && (await reviewDraft(settings.provider, res.text)) !== 'safe') return null;
   return { kind: 'web', text: res.text, sources: res.sources ?? [], usage: res.usage, searchEntryHtml: res.searchEntryHtml };
 }

@@ -55,6 +55,7 @@ export interface Puzzle {
   readonly correctIndex: number; // index into choices; 0/1 for true-false
   readonly explanation: string;
   readonly conceptId?: string;
+  readonly answer?: string; // fill-blank only: the expected word/phrase
 }
 
 export interface ChapterSummary {
@@ -88,6 +89,12 @@ export interface GradedItem {
   readonly score: number; // 0..1
   readonly feedback: string;
   readonly errorKind?: ErrorKind; // why a missed answer missed (text questions)
+  readonly keyPoints?: readonly KeyPoint[]; // rubric points covered / missed (text questions)
+}
+
+export interface KeyPoint {
+  readonly point: string;
+  readonly covered: boolean;
 }
 
 export interface AssessmentResult {

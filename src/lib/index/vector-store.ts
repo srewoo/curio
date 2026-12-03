@@ -34,6 +34,11 @@ export class VectorStore {
     }
   }
 
+  // Every chunk in insertion (reading) order — used to rebuild pages for the reader.
+  all(): readonly Chunk[] {
+    return [...this.chunks];
+  }
+
   // Chunks by id, in the given order (citation look-ups for a past turn).
   byIds(ids: readonly string[]): Chunk[] {
     return ids.flatMap((id) => this.chunks.find((c) => c.id === id) ?? []);

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { ProviderId } from '@/config/providers';
-import type { AssessmentAnswer, AssessmentQuestion, AssessmentResult, Chunk, GradedItem } from '@/types/session';
+import type { AssessmentAnswer, AssessmentQuestion, AssessmentResult, Chunk, GradedItem, KeyPoint } from '@/types/session';
 import { callBroker } from '@/lib/llm/client';
 import { contextFromChunks } from '@/lib/rag/prompt';
 import { extractJson } from '@/lib/util/json';
@@ -18,10 +18,16 @@ const textGradeSchema = z.array(
     score: z.number().min(0).max(1),
     feedback: z.string(),
     error: z.enum(ERROR_KINDS).nullable().optional().catch(undefined),
+    // Semantic rubric check: which key points the answer covered, in any wording.
+    points: z
+      .array(z.object({ point: z.string().min(1).max(160), covered: z.boolean() }))
+      .max(5)
+      .optional()
+      .catch(undefined),
   }),
 );
 
-type TextGrade = { score: number; feedback: string; errorKind?: ErrorKind };
+type TextGrade = { score: number; feedback: string; errorKind?: ErrorKind; keyPoints?: readonly KeyPoint[] };
 
 function answerFor(answers: readonly AssessmentAnswer[], id: string): AssessmentAnswer {
   return answers.find((a) => a.questionId === id) ?? { questionId: id, choiceIndex: null, text: '' };
@@ -56,11 +62,15 @@ async function gradeTextBatch(
     model,
     system:
       'You grade a child\'s short answers against the chapter and each rubric. Be encouraging but fair. ' +
-      'Return ONLY a JSON array (same order as the questions), each: {"score":0..1,"feedback":"one short sentence","error":E}. ' +
+      'Grade MEANING, not wording: an idea said in the child\'s own words, with synonyms or small spelling slips, counts as covered. ' +
+      'Split each rubric into its 1-4 key points and mark each covered or not; score = share of key points covered, ' +
+      'lowered only for statements that are actually wrong. ' +
+      'Return ONLY a JSON array (same order as the questions), each: ' +
+      '{"score":0..1,"feedback":"one short sentence","error":E,"points":[{"point":"short key point","covered":true|false}]}. ' +
       'When score < 0.75, E says WHY it missed: "forgot" (did not recall the fact), "mixed-up" (misunderstood the idea), ' +
       '"applied-wrong" (knew the idea but used it wrongly), or "careless" (a small slip). Otherwise E is null.',
     messages: [{ role: 'user', content: `${context}\n\n${list}` }],
-    maxTokens: 500,
+    maxTokens: 900,
     temperature: 0.2,
   });
 
@@ -69,7 +79,7 @@ async function gradeTextBatch(
     const raw = parsed?.success ? parsed.data[i] : undefined;
     // Fallback if grading fails: neutral partial credit for a non-empty answer.
     let g: TextGrade = raw
-      ? { score: raw.score, feedback: raw.feedback, errorKind: raw.score < 0.75 ? raw.error ?? undefined : undefined }
+      ? { score: raw.score, feedback: raw.feedback, errorKind: raw.score < 0.75 ? raw.error ?? undefined : undefined, keyPoints: raw.points }
       : { score: it.a.text.trim() ? 0.5 : 0, feedback: 'Answer recorded.' };
     // Safety net: the LLM grader could mark a wrong sum as correct. If the
     // student's own answer contains a checkable numeric equality that is
@@ -106,7 +116,7 @@ export async function gradeAssessment(
     const a = answerFor(answers, q.id);
     if (q.kind === 'mcq') return gradeMcq(q, a);
     const g = textGrades.get(q.id) ?? { score: 0, feedback: 'Answer recorded.' };
-    return { question: q, answer: a, score: g.score, feedback: g.feedback, errorKind: g.errorKind };
+    return { question: q, answer: a, score: g.score, feedback: g.feedback, errorKind: g.errorKind, keyPoints: g.keyPoints };
   });
 
   const overall = items.length === 0 ? 0 : Math.round((items.reduce((s, i) => s + i.score, 0) / items.length) * 100);

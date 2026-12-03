@@ -10,6 +10,7 @@ import { Assessment } from '@/ui/screens/Assessment';
 import { Results } from '@/ui/screens/Results';
 import { Dashboard } from '@/ui/screens/Dashboard';
 import { Review } from '@/ui/screens/Review';
+import { Study } from '@/ui/screens/Study';
 import { ErrorBoundary } from '@/ui/components/ErrorBoundary';
 
 function Router(): JSX.Element {
@@ -31,6 +32,7 @@ function Router(): JSX.Element {
       {screen === 'settings' && <Settings />}
       {screen === 'dashboard' && <Dashboard />}
       {screen === 'review' && <Review />}
+      {screen === 'study' && <Study />}
     </Shell>
   );
 }

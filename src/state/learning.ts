@@ -6,7 +6,9 @@ import type { ChapterMastery, Concept, ConceptResult } from '@/types/mastery';
 import type { TutorPromptOptions } from '@/lib/safety/system-prompt';
 import type { VectorStore } from '@/lib/index/vector-store';
 import { extractConcepts } from '@/lib/mastery/extract';
-import { ensureConcepts, getMastery, recordConceptResults } from '@/lib/mastery/store';
+import { ensureConcepts, getMastery, loadAllMastery, recordConceptResults } from '@/lib/mastery/store';
+import { loadAllBanks } from '@/lib/bank/store';
+import { buildJournal, journalText } from '@/lib/journal/journal';
 import { pickExplainConcept, strugglingConcepts } from '@/lib/mastery/mastery';
 import { explainPrompt, gradeExplanation } from '@/lib/mastery/explain';
 import { loadLearnerNote } from '@/lib/profile/store';
@@ -22,6 +24,7 @@ export interface LearningState {
   readonly concepts: readonly Concept[];
   readonly explainTarget: Concept | null;
   readonly learnerNote: string;
+  readonly memoryText: string; // cross-chapter journal; '' when off or empty
   readonly setLearnerNote: (note: string) => void;
   readonly openChapter: (key: string, title: string, chunks?: readonly Chunk[]) => Promise<void>;
   readonly closeChapter: () => void;
@@ -37,6 +40,8 @@ export function useLearning(settings: Settings): LearningState {
   const [mastery, setMastery] = useState<ChapterMastery | null>(null);
   const [explainTarget, setExplainTarget] = useState<Concept | null>(null);
   const [learnerNote, setLearnerNote] = useState('');
+  const [journal, setJournal] = useState('');
+  const memoryOn = settings.crossChapterMemory !== false;
   const keyRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -49,6 +54,10 @@ export function useLearning(settings: Settings): LearningState {
     async (key: string, title: string, chunks?: readonly Chunk[]) => {
       keyRef.current = key;
       setExplainTarget(null);
+      // Journal of OTHER chapters: fixed for this session, so build it once here.
+      void Promise.all([loadAllMastery(), loadAllBanks()]).then(([all, banks]) => {
+        if (keyRef.current === key) setJournal(journalText(buildJournal(all, banks, key)));
+      });
       const existing = await getMastery(key);
       setMastery(existing);
       if ((existing && existing.concepts.length > 0) || !chunks) return;
@@ -62,6 +71,7 @@ export function useLearning(settings: Settings): LearningState {
   const closeChapter = useCallback(() => {
     keyRef.current = null;
     setMastery(null);
+    setJournal('');
     setExplainTarget(null);
   }, []);
 
@@ -81,8 +91,9 @@ export function useLearning(settings: Settings): LearningState {
       mode: effectiveTutorMode(settings),
       learnerNote,
       struggling: strugglingConcepts(mastery).map((c) => c.name),
+      memory: memoryOn ? journal : undefined,
     }),
-    [settings, learnerNote, mastery],
+    [settings, learnerNote, mastery, memoryOn, journal],
   );
 
   const startExplain = useCallback((): ChatTurn | null => {
@@ -121,6 +132,7 @@ export function useLearning(settings: Settings): LearningState {
     concepts: mastery?.concepts ?? [],
     explainTarget,
     learnerNote,
+    memoryText: memoryOn ? journal : '',
     setLearnerNote,
     openChapter,
     closeChapter,

@@ -3,6 +3,19 @@ import { useCurio } from '@/state/store';
 import { Icon } from '@/ui/components/Icon';
 import type { ChapterProgress } from '@/types/progress';
 import { LearningPanel } from '@/ui/components/LearningPanel';
+import { loadAllMastery } from '@/lib/mastery/store';
+import { chaptersToAnkiText } from '@/lib/export/anki';
+import { reviewCalendar } from '@/lib/export/ics';
+import { downloadText } from '@/lib/export/markdown';
+
+// Flashcards → Anki (tab-separated import) and review dates → calendar (.ics).
+// Built locally from encrypted mastery data at click time.
+async function exportAnki(): Promise<void> {
+  downloadText('curio-flashcards.txt', chaptersToAnkiText(await loadAllMastery()), 'text/plain');
+}
+async function exportCalendar(): Promise<void> {
+  downloadText('curio-reviews.ics', reviewCalendar(await loadAllMastery(), new Date()), 'text/calendar');
+}
 
 export function Dashboard(): JSX.Element {
   const { recentProgress, backToLibrary, clearProgress } = useCurio();
@@ -96,6 +109,12 @@ export function Dashboard(): JSX.Element {
           </p>
         </div>
         <div className="flex gap-2 print:hidden">
+          <button className="curio-btn py-1.5 px-3 text-xs" onClick={() => void exportAnki()} title="Download all flashcards to import into Anki">
+            <Icon name="cards" size={13} /> Anki cards
+          </button>
+          <button className="curio-btn py-1.5 px-3 text-xs" onClick={() => void exportCalendar()} title="Add upcoming review days to your calendar">
+            <Icon name="clock" size={13} /> Review calendar
+          </button>
           <button className="curio-btn py-1.5 px-3 text-xs" onClick={() => window.print()} title="Print or save a progress report as PDF">
             <Icon name="file" size={13} /> Print report
           </button>
