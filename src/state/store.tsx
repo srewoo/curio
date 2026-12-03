@@ -21,13 +21,17 @@ import type { CapturableTab } from '@/lib/ingest/web-capture';
 import type { Concept } from '@/types/mastery';
 import type { Chunk } from '@/types/session';
 import { checkTopic } from '@/lib/safety/topic-filter';
-import { needsSecondPass, reviewIsSafe } from '@/lib/safety/second-pass';
+import { needsSecondPass, reviewDraft, REVIEW_UNAVAILABLE_REPLY } from '@/lib/safety/second-pass';
 import { clearAllMastery, deleteMastery, renameMastery } from '@/lib/mastery/store';
 import { saveLearnerNote } from '@/lib/profile/store';
+import { clearAllBanks, deleteBank, saveGraded } from '@/lib/bank/store';
+import type { BankSource } from '@/lib/bank/bank';
+import { clearAllPaths, deletePath } from '@/lib/path/store';
+import type { ChapterMastery } from '@/types/mastery';
 import { generatePlacement, needsPlacement } from '@/lib/mastery/placement';
 import { loadActiveSession, saveActiveSession, clearActiveSession, loadSessionByKey, deleteSessionByKey, renameSessionByKey } from '@/lib/storage/session-store';
 
-export type Screen = 'loading' | 'onboarding' | 'upload' | 'ingesting' | 'chapters' | 'chat' | 'settings' | 'assessment' | 'results' | 'dashboard' | 'review';
+export type Screen = 'loading' | 'onboarding' | 'upload' | 'ingesting' | 'chapters' | 'chat' | 'settings' | 'assessment' | 'results' | 'dashboard' | 'review' | 'study';
 
 interface CurioContextValue {
   readonly screen: Screen;
@@ -86,6 +90,12 @@ interface CurioContextValue {
   readonly startPlacement: () => Promise<void>;
   readonly learnerNote: string;
   readonly saveLearnerNote: (note: string) => Promise<void>;
+  // Study tools (learning path, reader, question bank, sample-test practice)
+  readonly mastery: ChapterMastery | null;
+  readonly vectorStore: () => VectorStore | null;
+  readonly openStudy: () => void;
+  readonly startCustomQuiz: (questions: AssessmentQuestion[], source: BankSource) => void;
+  readonly memoryText: string; // cross-chapter journal the tutor is given ('' when off/empty)
 }
 
 const CurioContext = createContext<CurioContextValue | null>(null);
@@ -117,6 +127,7 @@ export function CurioProvider({ children }: { children: ReactNode }): JSX.Elemen
   const prevScreenRef = useRef<Screen>('upload');
   const weakTopicsRef = useRef<string[]>([]); // topics to resurface this session
   const bookKeyRef = useRef<string | undefined>(undefined); // set when the chapter came from a saved book
+  const quizSourceRef = useRef<BankSource>('quiz'); // where the current quiz's questions came from
 
   // A chapter is indexed (upload, picked book chapter, or web page): build the
   // summary, reload retention progress, persist, and open chat.
@@ -227,6 +238,7 @@ export function CurioProvider({ children }: { children: ReactNode }): JSX.Elemen
     const store = storeRef.current;
     if (!store) return;
     setAssessmentKind('quiz');
+    quizSourceRef.current = 'quiz';
     setAssessmentQuestions(null);
     setAssessmentResult(null);
     setAssessmentBusy(true);
@@ -263,12 +275,14 @@ export function CurioProvider({ children }: { children: ReactNode }): JSX.Elemen
         const title = summary?.title ?? 'Your chapter';
         await recordAttempt(title, result.overallScore, weakTopicsRef.current, new Date().toISOString());
         await learning.record(conceptResultsOf(result.items));
+        const key = learning.mastery?.key ?? normalizeChapterKey(title);
+        await saveGraded(key, result.items, quizSourceRef.current);
         setRecentProgress(await loadAllProgress());
       } finally {
         setAssessmentBusy(false);
       }
     },
-    [settings.provider, settings.textModel, assessmentQuestions, summary, learning.record, assessmentKind],
+    [settings.provider, settings.textModel, assessmentQuestions, summary, learning.record, learning.mastery, assessmentKind],
   );
 
   const startPlacement = useCallback(async () => {
@@ -311,8 +325,10 @@ export function CurioProvider({ children }: { children: ReactNode }): JSX.Elemen
         return { id: nextId(), role: 'tutor', text: topic.redirect!, groundedChunkIds: [] };
       }
       const turn = await learning.answerExplain(store, text);
-      if (needsSecondPass(settings.ageBand) && !(await reviewIsSafe(settings.provider, turn.text))) {
-        return { ...turn, text: "Nice try! Let's look at that part of the chapter together." };
+      if (needsSecondPass(settings.ageBand)) {
+        const verdict = await reviewDraft(settings.provider, turn.text);
+        if (verdict === 'unsafe') return { ...turn, text: "Nice try! Let's look at that part of the chapter together." };
+        if (verdict === 'unavailable') return { ...turn, text: REVIEW_UNAVAILABLE_REPLY };
       }
       return turn;
     },
@@ -355,9 +371,9 @@ export function CurioProvider({ children }: { children: ReactNode }): JSX.Elemen
             webSources: result.kind === 'web' ? result.sources : undefined,
             searchEntryHtml: result.kind === 'web' ? result.searchEntryHtml : undefined,
           };
-          if (result.kind === 'answer' || result.kind === 'web') {
+          if (result.kind === 'answer' || result.kind === 'web' || (result.kind === 'refusal' && result.usage)) {
             const model = findModel(settings.provider, settings.textModel);
-            if (model) budgetRef.current.add(result.usage, model);
+            if (model && result.usage) budgetRef.current.add(result.usage, model);
             if (result.kind === 'web') budgetRef.current.addUsd(WEB_SEARCH.feeEstimateUsd);
           }
         }
@@ -419,6 +435,8 @@ export function CurioProvider({ children }: { children: ReactNode }): JSX.Elemen
   const clearProgress = useCallback(async () => {
     await clearAllProgress();
     await clearAllMastery();
+    await clearAllBanks();
+    await clearAllPaths(); // paths reference concept ids that were just wiped
     await learning.reload();
     setRecentProgress([]);
   }, [learning.reload]);
@@ -456,6 +474,8 @@ export function CurioProvider({ children }: { children: ReactNode }): JSX.Elemen
     await deleteSessionByKey(chapterKey);
     await deleteProgress(chapterKey);
     await deleteMastery(chapterKey);
+    await deleteBank(chapterKey);
+    await deletePath(chapterKey);
     setRecentProgress(await loadAllProgress());
     if (summary && normalizeChapterKey(summary.title) === chapterKey) {
       storeRef.current = null;
@@ -466,6 +486,19 @@ export function CurioProvider({ children }: { children: ReactNode }): JSX.Elemen
       setScreen('upload');
     }
   }, [summary, learning.closeChapter]);
+
+  const vectorStore = useCallback(() => storeRef.current, []);
+  const openStudy = useCallback(() => setScreen('study'), []);
+  // A quiz from ready-made questions (question bank practice, a teacher's
+  // worksheet, or sample-test practice) — graded and recorded like any quiz.
+  const startCustomQuiz = useCallback((questions: AssessmentQuestion[], source: BankSource) => {
+    if (questions.length === 0) return;
+    quizSourceRef.current = source;
+    setAssessmentKind('quiz');
+    setAssessmentResult(null);
+    setAssessmentQuestions(questions);
+    setScreen('assessment');
+  }, []);
 
   const value = useMemo<CurioContextValue>(
     () => ({
@@ -524,8 +557,13 @@ export function CurioProvider({ children }: { children: ReactNode }): JSX.Elemen
       assessmentKind,
       canPlace: needsPlacement(learning.mastery),
       startPlacement,
+      mastery: learning.mastery,
+      vectorStore,
+      openStudy,
+      startCustomQuiz,
+      memoryText: learning.memoryText,
     }),
-    [assessmentKind, startPlacement, streamingText, learning.concepts, learning.mastery, learning.explainTarget, learning.cancelExplain, learning.learnerNote, startExplain, reviewScope, startReview, endReview, sourcesFor, persistLearnerNote, ingest.progress, ingest.note, ingest.choices, ingest.capturable, ingest.selectChapterSpan, ingest.openBookChapters, ingest.startCapture, ingest.startIngest, screen, settings, summary, history, turnCount, puzzle, thinking, banner, assessmentQuestions, assessmentResult, assessmentBusy, priorProgress, recentProgress, openSettings, closeSettings, saveSettings, refreshKey, ask, dismissPuzzle, notePuzzleResult, clearChapter, startAssessment, submitAssessment, backToChat, goToDashboard, backToLibrary, clearProgress, loadChapterSession, renameChapter, deleteChapter],
+    [learning.memoryText, vectorStore, openStudy, startCustomQuiz, assessmentKind, startPlacement, streamingText, learning.concepts, learning.mastery, learning.explainTarget, learning.cancelExplain, learning.learnerNote, startExplain, reviewScope, startReview, endReview, sourcesFor, persistLearnerNote, ingest.progress, ingest.note, ingest.choices, ingest.capturable, ingest.selectChapterSpan, ingest.openBookChapters, ingest.startCapture, ingest.startIngest, screen, settings, summary, history, turnCount, puzzle, thinking, banner, assessmentQuestions, assessmentResult, assessmentBusy, priorProgress, recentProgress, openSettings, closeSettings, saveSettings, refreshKey, ask, dismissPuzzle, notePuzzleResult, clearChapter, startAssessment, submitAssessment, backToChat, goToDashboard, backToLibrary, clearProgress, loadChapterSession, renameChapter, deleteChapter],
   );
 
   return <CurioContext.Provider value={value}>{children}</CurioContext.Provider>;

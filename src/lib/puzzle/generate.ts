@@ -15,13 +15,15 @@ const puzzleSchema = z.object({
   correctIndex: z.number().int().min(0),
   explanation: z.string().min(1),
   concept: z.string().optional(),
+  answer: z.string().max(80).optional(), // fill-blank: the expected word/phrase
 });
 
 const PUZZLE_SYSTEM =
   'You write ONE quick comprehension check for a child, grounded ONLY in the chapter context. ' +
   'Return ONLY JSON: {"kind":"mcq"|"fill-blank"|"true-false","question":string,' +
-  '"choices":string[],"correctIndex":number,"explanation":string}. ' +
-  'For mcq give 4 choices; for true-false give ["True","False"]; for fill-blank give []. ' +
+  '"choices":string[],"correctIndex":number,"explanation":string,"answer":string}. ' +
+  'For mcq give 4 choices; for true-false give ["True","False"]; for fill-blank give [], correctIndex 0, ' +
+  'mark the gap with "____" and set "answer" to the 1-3 word answer from the chapter (omit "answer" for other kinds). ' +
   'Keep it simple and age-appropriate. The explanation is one sentence. ' +
   'CRITICAL RULE: Focus exclusively on academic concepts/lessons of the chapter, ignoring any prefatory text, ' +
   'publisher/author metadata, copyright, who published the book, watermarks, page credits, or prefaces.';
@@ -54,5 +56,7 @@ export async function generatePuzzle(
   if (!parsed.success) return null;
   const { concept, ...p } = parsed.data;
   if (p.correctIndex >= Math.max(p.choices.length, 1)) return null;
-  return { ...p, conceptId: knownConceptId(concepts, concept) };
+  // A fill-blank with no expected answer can't be checked — skip it.
+  if (p.kind === 'fill-blank' && !p.answer?.trim()) return null;
+  return { ...p, answer: p.kind === 'fill-blank' ? p.answer : undefined, conceptId: knownConceptId(concepts, concept) };
 }

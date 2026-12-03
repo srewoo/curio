@@ -74,13 +74,18 @@ export async function generateAssessment(
     temperature: 0.4,
   });
   if (!res.ok) return [];
-  const parsed = rawSchema.safeParse(extractJson(res.text));
-  if (!parsed.success) return [];
+  return parseQuestions(res.text, concepts);
+}
 
+// Validate a model's JSON question list into AssessmentQuestions. Shared by the
+// end-of-chapter quiz, worksheet import and sample-test practice.
+export function parseQuestions(text: string, concepts: readonly Concept[], idPrefix = 'q'): AssessmentQuestion[] {
+  const parsed = rawSchema.safeParse(extractJson(text));
+  if (!parsed.success) return [];
   return parsed.data
     .filter((q) => (q.kind === 'mcq' ? q.choices.length >= 2 && q.correctIndex >= 0 && q.correctIndex < q.choices.length : true))
     .map((q, i) => ({
-      id: `q${i}`,
+      id: `${idPrefix}${i}`,
       kind: q.kind,
       question: q.question,
       choices: q.kind === 'mcq' ? q.choices.slice(0, 4) : [],

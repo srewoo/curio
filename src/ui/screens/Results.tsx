@@ -94,6 +94,16 @@ export function Results(): JSX.Element {
                       <span className="text-ink-3">{ERROR_HELP[item.errorKind].tip}</span>
                     </p>
                   )}
+                  {item.keyPoints && item.keyPoints.length > 0 && (
+                    <ul className="mt-2 flex flex-col gap-1" aria-label="Key points">
+                      {item.keyPoints.map((kp, k) => (
+                        <li key={k} className={`text-[12px] flex gap-1.5 ${kp.covered ? 'text-[#0F6E56]' : 'text-ink-3'}`}>
+                          <span aria-hidden>{kp.covered ? '✓' : '○'}</span>
+                          <span>{kp.covered ? 'You got: ' : 'Missing: '}{kp.point}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
               </div>
             </div>

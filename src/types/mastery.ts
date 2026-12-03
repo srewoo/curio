@@ -23,6 +23,10 @@ export interface ConceptState {
   readonly attempts: readonly ConceptAttempt[]; // most recent last, bounded
   readonly step: number; // index into the interval sequence; -1 = relearning
   readonly dueAt: string | null; // ISO; null = never practised
+  // FSRS-style memory model. Absent on states saved by the old fixed-ladder
+  // scheduler; the scheduler derives them from step/dueAt on the next review.
+  readonly stability?: number; // days until recall probability falls to 90%
+  readonly difficulty?: number; // 1 (easy) .. 10 (hard)
 }
 
 export interface ChapterMastery {

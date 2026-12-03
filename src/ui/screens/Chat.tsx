@@ -6,6 +6,8 @@ import { ChatBubble, StreamingBubble } from '@/ui/components/ChatBubble';
 import { useDictation } from '@/ui/hooks/useDictation';
 import { PuzzleCard } from './Puzzle';
 import { chatToMarkdown, downloadText, safeFileName } from '@/lib/export/markdown';
+import { useStoryboard } from '@/ui/hooks/useStoryboard';
+import { StoryPlayer } from '@/ui/components/StoryPlayer';
 
 const SHOW_ANSWER = 'Please show me the full worked answer now.';
 
@@ -15,8 +17,9 @@ export function Chat(): JSX.Element {
   const {
     summary, history, thinking, turnsUntilPuzzle, puzzle, ask, dismissPuzzle, notePuzzleResult, startAssessment,
     clearChapter, backToLibrary, settings, streamingText, concepts, chapterKey, explainTarget, startExplain,
-    cancelExplain, startReview, sourcesFor, canPlace, startPlacement, bookKey, openBookChapters, ingestNote,
+    cancelExplain, startReview, sourcesFor, canPlace, startPlacement, bookKey, openBookChapters, ingestNote, openStudy,
   } = useCurio();
+  const storyboard = useStoryboard();
   const [noteDismissed, setNoteDismissed] = useState(false);
   const [input, setInput] = useState('');
   const [placementDismissed, setPlacementDismissed] = useState(false);
@@ -24,6 +27,10 @@ export function Chat(): JSX.Element {
   const dictation = useDictation(settings.language, setInput);
   const hintMode = effectiveTutorMode(settings) === 'hints';
   const lastTurn = history[history.length - 1];
+  const prevTurn = history[history.length - 2];
+  // Only a grounded chapter answer to a real question can become a storyboard.
+  const canStoryboard =
+    lastTurn?.role === 'tutor' && prevTurn?.role === 'user' && lastTurn.groundedChunkIds.length > 0 && lastTurn.explainScore === undefined;
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -64,6 +71,11 @@ export function Chat(): JSX.Element {
         {chapterKey && concepts.length > 0 && (
           <button className="curio-btn py-1.5 px-3 text-xs" onClick={() => startReview(chapterKey)} disabled={thinking} title="Practise this chapter's flashcards">
             <Icon name="cards" size={13} /> Cards
+          </button>
+        )}
+        {chapterKey && (
+          <button className="curio-btn py-1.5 px-3 text-xs" onClick={openStudy} disabled={thinking} title="Learning path, reading mode and question bank">
+            <Icon name="book" size={13} /> Study
           </button>
         )}
         <button className="curio-btn py-1.5 px-3 text-xs" onClick={() => void startAssessment()} disabled={thinking} title="Take an end-of-chapter quiz">
@@ -115,6 +127,8 @@ export function Chat(): JSX.Element {
         ))}
         {streamingText && <StreamingBubble text={streamingText} />}
         {thinking && !streamingText && <div className="self-start text-sm text-ink-3 italic">Curio is thinking…</div>}
+        {storyboard.story && storyboard.forTurn === lastTurn?.id && <StoryPlayer story={storyboard.story} onClose={storyboard.close} />}
+        {storyboard.error && <p className="self-start text-xs text-amber-ink">{storyboard.error}</p>}
         {puzzle && <PuzzleCard puzzle={puzzle} onDone={dismissPuzzle} onAnswered={notePuzzleResult} />}
         <div ref={endRef} />
       </div>
@@ -123,6 +137,12 @@ export function Chat(): JSX.Element {
         {hintMode && !thinking && !explainTarget && lastTurn?.role === 'tutor' && lastTurn.explainScore === undefined && (
           <button className="curio-pill" onClick={() => submit(SHOW_ANSWER)}>Show me the full answer</button>
         )}
+        {canStoryboard && !thinking && !explainTarget && storyboard.forTurn !== lastTurn.id && (
+          <button className="curio-pill" disabled={storyboard.busy} onClick={() => void storyboard.make(prevTurn!, lastTurn!)}>
+            Show it step by step
+          </button>
+        )}
+        {storyboard.busy && storyboard.forTurn === lastTurn?.id && <span className="text-xs text-ink-3 italic self-center">Drawing it step by step…</span>}
         {concepts.length > 0 && !thinking && !explainTarget && (
           <button className="curio-pill" onClick={startExplain} title="Explain an idea in your own words">Explain it back</button>
         )}

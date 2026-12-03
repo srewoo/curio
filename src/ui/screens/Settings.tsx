@@ -12,7 +12,7 @@ import { LEARNER_NOTE_MAX } from '@/lib/profile/store';
 
 // Settings (mockup screen 5). Age, language, provider, models, API key.
 export function Settings(): JSX.Element {
-  const { settings, saveSettings, closeSettings, clearChapter, learnerNote, saveLearnerNote } = useCurio();
+  const { settings, saveSettings, closeSettings, clearChapter, learnerNote, saveLearnerNote, memoryText } = useCurio();
   const [unlocked, setUnlocked] = useState(!settings.pinHash);
   const [note, setNote] = useState(learnerNote);
   const [newPin, setNewPin] = useState('');
@@ -120,6 +120,18 @@ export function Settings(): JSX.Element {
           Allow
         </label>
       </Row>
+
+      <Row label="Remember across chapters" hint="Lets the tutor know which ideas from earlier chapters were hard or already mastered. Built on this device from saved progress; the text below is exactly what the tutor is told.">
+        <label className="flex items-center gap-2 text-sm cursor-pointer">
+          <input type="checkbox" className="accent-[#5DCAA5]" checked={draft.crossChapterMemory !== false} onChange={(e) => update({ crossChapterMemory: e.target.checked })} />
+          Allow
+        </label>
+      </Row>
+      {draft.crossChapterMemory !== false && (
+        <pre className="text-[11px] text-ink-2 bg-paper-2 rounded-lg px-3 py-2 my-2 whitespace-pre-wrap font-sans">
+          {memoryText || 'Nothing yet — this fills in as your child studies more chapters.'}
+        </pre>
+      )}
 
       <div className="py-3.5 border-b border-line">
         <div className="text-sm text-ink">About your child <span className="text-ink-3">(optional)</span></div>

@@ -22,6 +22,9 @@ export const settingsSchema = z.object({
   // Opt-in: when a question isn't in the chapter, answer via the provider's
   // built-in web search (clearly labelled, sources shown). Off by default.
   webSearch: z.boolean().optional(),
+  // Cross-chapter learning journal given to the tutor. Unset = on; a parent can
+  // turn it off in Settings (the journal text is shown there).
+  crossChapterMemory: z.boolean().optional(),
   // Adult consent to the chosen provider processing a child's content
   // (COPPA/GDPR-K, PRD §7.1a). Captured at setup / on provider change.
   consent: z

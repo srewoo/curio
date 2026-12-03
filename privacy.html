@@ -72,6 +72,9 @@
     <tr><td>Review reminder list: only the dates reviews are due (no chapter content), used for the toolbar badge</td><td>Plaintext in <code>chrome.storage.local</code> on this device</td><td>Updated with your learning progress; extension removal</td></tr>
     <tr><td>Saved books: the readable page text and chapter list of an uploaded book (PDF/EPUB), so other chapters can be opened later</td><td>Encrypted locally in <code>chrome.storage.local</code> using AES-GCM-256</td><td>Removing the book from the library, or extension removal (oldest beyond 10 books are dropped)</td></tr>
     <tr><td>Optional parent note about the learner (Settings → "About your child")</td><td>Encrypted locally in <code>chrome.storage.local</code> using AES-GCM-256; sent to your AI provider as part of the tutor's instructions</td><td>Clear the field in Settings, or extension removal</td></tr>
+    <tr><td>Question bank: each chapter's quiz, worksheet and practice questions with the child's past scores (not their typed answers)</td><td>Encrypted locally in <code>chrome.storage.local</code> using AES-GCM-256</td><td>Deleting the chapter, "Clear Assessment History", or extension removal</td></tr>
+    <tr><td>Learning path: each chapter's concepts in teaching order with "I can…" goals</td><td>Encrypted locally in <code>chrome.storage.local</code> using AES-GCM-256</td><td>Deleting the chapter, "Clear Assessment History", or extension removal</td></tr>
+    <tr><td>Cross-chapter memory: a short note of concepts found hard or mastered in <em>other</em> chapters, built on this device from the progress above (not stored separately)</td><td>Shown word-for-word in Settings → "Remember across chapters"; sent to your AI provider as part of the tutor's instructions while that setting is on (on by default)</td><td>Turn the setting off, or clear the underlying progress</td></tr>
   </table>
   <p>Nothing in the table above is ever sent to a server operated by us, because we do not operate one.</p>
 
@@ -92,6 +95,16 @@
   </ul>
   <p>Where a provider offers a no-training / zero-retention option for API traffic, we recommend it,
   especially for younger students.</p>
+
+  <h2>3d. Study tools</h2>
+  <p>
+    Reading mode sends the page being read to your AI provider when the child asks for a translation, and a
+    single word plus its sentence when they look a word up. A worksheet or past test the child adds is sent to
+    your provider to be checked as suitable for a child and turned into practice questions. "Show it step by step"
+    sends the question and the tutor's answer. For children aged 10 and under, every generated translation,
+    meaning and step-by-step explanation is checked by a second safety review before it is shown, and is not
+    shown if that review cannot be completed.
+  </p>
 
   <h2>3b. Web search (off by default)</h2>
   <p>
