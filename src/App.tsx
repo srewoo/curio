@@ -12,15 +12,36 @@ import { Dashboard } from '@/ui/screens/Dashboard';
 import { Review } from '@/ui/screens/Review';
 import { Study } from '@/ui/screens/Study';
 import { ErrorBoundary } from '@/ui/components/ErrorBoundary';
+import { useEffect } from 'react';
+import { HOME, showsNav } from '@/lib/nav/history';
 
 function Router(): JSX.Element {
-  const { screen, openSettings, banner } = useCurio();
+  const { screen, openSettings, banner, canGoBack, goBack, goHome } = useCurio();
+  const navOn = showsNav(screen);
 
   // Settings has its own back affordance; other screens show the gear.
   const showGear = screen === 'upload' || screen === 'chat';
 
+  // Alt+← = Back, like a browser (ignored while typing in a field).
+  useEffect(() => {
+    if (!navOn) return;
+    const onKey = (e: KeyboardEvent): void => {
+      const typing = e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
+      if (e.altKey && e.key === 'ArrowLeft' && !typing && canGoBack) {
+        e.preventDefault();
+        goBack();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [navOn, canGoBack, goBack]);
+
   return (
-    <Shell onSettings={showGear ? openSettings : undefined} banner={banner}>
+    <Shell
+      onSettings={showGear ? openSettings : undefined}
+      banner={banner}
+      nav={navOn ? { canGoBack, atHome: screen === HOME, onBack: goBack, onHome: goHome } : undefined}
+    >
       {screen === 'loading' && <div className="text-sm text-ink-3">Loading…</div>}
       {screen === 'onboarding' && <Onboarding />}
       {screen === 'upload' && <Upload />}

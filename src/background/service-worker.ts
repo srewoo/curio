@@ -2,6 +2,7 @@ import { getApiKey } from '@/lib/storage/settings-store';
 import { adapterFor } from '@/lib/llm/adapters';
 import { AdapterError } from '@/lib/llm/provider';
 import { withRetry } from '@/lib/llm/retry';
+import { listModels } from '@/lib/llm/models/fetch';
 import { DUE_ALARM, refreshDueBadge } from '@/lib/mastery/badge';
 import { CAPTURE_TAB_KEY, getCapturableTab, isCapturableUrl, type CaptureRequest, type CaptureResponse } from '@/lib/ingest/web-capture';
 import { readableText } from '@/lib/ingest/readable-text';
@@ -44,6 +45,10 @@ async function handle(req: BrokerRequest): Promise<BrokerResponse> {
   if (!apiKey) return { ok: false, error: { code: 'no_key', message: 'No API key set.' } };
   const adapter = adapterFor(req.provider);
   try {
+    if (req.kind === 'listModels') {
+      const models = await withRetry(() => listModels(req.provider, apiKey));
+      return { ok: true, text: '', usage: { inputTokens: 0, outputTokens: 0 }, models };
+    }
     if (req.kind === 'validateKey') {
       await withRetry(() => adapter.validateKey(apiKey, req.model));
       return { ok: true, text: '', usage: { inputTokens: 0, outputTokens: 0 } };

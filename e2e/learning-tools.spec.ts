@@ -93,6 +93,7 @@ test('safety: a young child never sees an unreviewed answer when the review fail
   await page.getByRole('button', { name: 'Send' }).click();
   await expect(page.getByText("I couldn't double-check my answer just now.")).toBeVisible();
   await expect(page.getByText(TUTOR_ANSWER.split(' [p.')[0]!)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Show it step by step' })).toHaveCount(0);
 });
 
 test('safety: a self-harm message gets care and a helpline, not a chapter redirect', async ({ curio: page }) => {

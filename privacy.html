@@ -48,7 +48,7 @@
 
   <div class="callout">
     <strong>The short version:</strong> Curio has no backend of its own. Your chapter content, chat history,
-    and performance scores are stored securely encrypted in your browser's local storage so you don't lose
+    and performance scores are stored (scrambled) in your browser's local storage on this computer so you don't lose
     your progress, and can be deleted instantly at any time. The only place your content is ever sent is the
     AI provider you (a parent or teacher) choose and connect with your own API key.
   </div>
@@ -63,7 +63,7 @@
   <h2>2. What data exists, and where it lives</h2>
   <table>
     <tr><th>Data</th><th>Where it lives</th><th>When it's deleted</th></tr>
-    <tr><td>Uploaded chapter content (photos, text, extracted pages) and Vector database chunks</td><td>Encrypted locally in <code>chrome.storage.local</code> using AES-GCM-256</td><td>When manually deleted in the library, discarded in Chat, or automatically pruned to fit the 5-session limit</td></tr>
+    <tr><td>Uploaded chapter content (photos, text, extracted pages) and Vector database chunks</td><td>Encrypted (see note below) locally in <code>chrome.storage.local</code> using AES-GCM-256</td><td>When manually deleted in the library, discarded in Chat, or automatically pruned to fit the 5-session limit</td></tr>
     <tr><td>Chat history for the current chapter</td><td>Encrypted locally in <code>chrome.storage.local</code> using AES-GCM-256</td><td>When manually deleted in the library, discarded in Chat, or automatically pruned to fit the 5-session limit</td></tr>
     <tr><td>Settings (age, language, AI provider, model, optional PIN hash)</td><td>Plaintext in <code>chrome.storage.local</code> on this device</td><td>When cleared in Settings, or the extension is removed</td></tr>
     <tr><td>Your AI provider API key</td><td>Plaintext in <code>chrome.storage.local</code> on this device, never synced</td><td>"Clear key" in Settings, or extension removal</td></tr>
@@ -76,6 +76,9 @@
     <tr><td>Learning path: each chapter's concepts in teaching order with "I can…" goals</td><td>Encrypted locally in <code>chrome.storage.local</code> using AES-GCM-256</td><td>Deleting the chapter, "Clear Assessment History", or extension removal</td></tr>
     <tr><td>Cross-chapter memory: a short note of concepts found hard or mastered in <em>other</em> chapters, built on this device from the progress above (not stored separately)</td><td>Shown word-for-word in Settings → "Remember across chapters"; sent to your AI provider as part of the tutor's instructions while that setting is on (on by default)</td><td>Turn the setting off, or clear the underlying progress</td></tr>
   </table>
+  <p><strong>About "encrypted":</strong> Curio scrambles this data with AES-GCM so it isn't readable at a glance,
+    but the key is kept in the same browser profile. That protects against casual viewing, not against someone
+    who can use this computer's Chrome profile. Treat this computer as the place your child's study data lives.</p>
   <p>Nothing in the table above is ever sent to a server operated by us, because we do not operate one.</p>
 
   <h2>3. What your chosen AI provider sees</h2>
@@ -95,6 +98,15 @@
   </ul>
   <p>Where a provider offers a no-training / zero-retention option for API traffic, we recommend it,
   especially for younger students.</p>
+
+  <h2>3e. Chrome's built-in AI (no API key)</h2>
+  <p>
+    If you choose "Chrome's built-in AI", Curio uses the Gemini Nano model that Chrome runs on this computer.
+    Chapters, questions and answers are processed on this device and are not sent to any AI company. Chrome
+    downloads the model from Google once; that download and the model itself are governed by Google's terms and
+    the <a href="https://policies.google.com/terms/generative-ai/use-policy" target="_blank" rel="noreferrer">Generative AI Prohibited Use Policy</a>.
+    It answers in English only and cannot search the web.
+  </p>
 
   <h2>3d. Study tools</h2>
   <p>
@@ -138,7 +150,7 @@
   <h2>4. One more first-run download</h2>
   <p>
     To search your chapter privately, Curio runs a small local "embedding" model in your browser. Its
-    weights are downloaded once from Hugging Face (<code>huggingface.co</code>) and cached by your
+    weights are downloaded once from Hugging Face (<code>huggingface.co</code> and its download network <code>hf.co</code>) and cached by your
     browser — this download contains no data about you or your chapter, only the model file itself.
   </p>
 
@@ -158,7 +170,7 @@
   <ul>
     <li>All communication with your AI provider happens over HTTPS.</li>
     <li>Your API key is stored only in <code>chrome.storage.local</code>, never synced across devices, and never logged.</li>
-    <li>Your active session extracts and assessment records are fully encrypted on disk using industry-standard AES-GCM-256.</li>
+    <li>Session content and progress records are scrambled with AES-GCM-256 on disk. The key lives in the same browser profile, so this stops casual viewing, not someone with access to this Chrome profile.</li>
     <li>The extension requests access only to the specific AI provider domains and the model-weights host — nothing broader.</li>
     <li>No remote code execution: the extension runs no dynamically fetched scripts.</li>
   </ul>

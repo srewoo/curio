@@ -10,6 +10,7 @@ export type IconName =
   | 'file'
   | 'check'
   | 'arrow-up'
+  | 'arrow-left'
   | 'paperclip'
   | 'bulb'
   | 'eye'
@@ -31,6 +32,7 @@ const PATHS: Record<IconName, string> = {
   file: 'M6 3h8l4 4v14H6zM14 3v4h4',
   check: 'M5 12l5 5 9-9',
   'arrow-up': 'M12 19V5M6 11l6-6 6 6',
+  'arrow-left': 'M19 12H5M11 6l-6 6 6 6',
   paperclip: 'M21 11l-8.5 8.5a4 4 0 0 1-6-6L14 5a2.7 2.7 0 0 1 4 4l-8.5 8.5a1.3 1.3 0 0 1-2-2L15 8',
   bulb: 'M9 18h6M10 21h4M8 11a4 4 0 1 1 8 0c0 2-2 3-2 5h-4c0-2-2-3-2-5z',
   eye: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',

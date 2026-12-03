@@ -8,7 +8,8 @@ export function loadMermaid(): Promise<any> {
       m.default.initialize({
         startOnLoad: false,
         theme: 'neutral',
-        securityLevel: 'loose', // Needed to support element insertion in React virtual DOM
+        // Diagrams come from the AI, so they get no click handlers or raw HTML labels.
+        securityLevel: 'strict',
         fontFamily: 'system-ui, -apple-system, sans-serif',
       });
       return m.default;

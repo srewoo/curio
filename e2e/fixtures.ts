@@ -24,7 +24,7 @@ export const test = base.extend<Fixtures>({
       args: [`--disable-extensions-except=${DIST}`, `--load-extension=${DIST}`],
     });
     await context.route('https://api.anthropic.com/**', mockAnthropic);
-    await context.route(/huggingface\.co/, (route) => route.abort());
+    await context.route(/huggingface\.co|(^|\.)hf\.co\//, (route) => route.abort());
     await use(context);
     await context.close();
   },

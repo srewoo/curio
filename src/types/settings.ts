@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AGE_BANDS } from '@/config/providers';
+import { AGE_BANDS, PROVIDER_IDS } from '@/config/providers';
 
 // Settings are the ONLY persisted state (chrome.storage.local). Never content,
 // never synced (PRD §6.6, §7.1). Runtime-validated with zod (CLAUDE.md §2).
@@ -8,7 +8,7 @@ export const settingsSchema = z.object({
     message: 'ageBand must be one of the supported bands',
   }),
   language: z.string().min(2),
-  provider: z.enum(['openai', 'anthropic', 'gemini', 'openrouter']),
+  provider: z.enum(PROVIDER_IDS),
   textModel: z.string().min(1),
   visionModel: z.string().min(1),
   // Salted hash of the settings-lock PIN, never the PIN itself (PRD §6.8).
@@ -28,7 +28,7 @@ export const settingsSchema = z.object({
   // Adult consent to the chosen provider processing a child's content
   // (COPPA/GDPR-K, PRD §7.1a). Captured at setup / on provider change.
   consent: z
-    .object({ provider: z.enum(['openai', 'anthropic', 'gemini', 'openrouter']), acceptedAt: z.string() })
+    .object({ provider: z.enum(PROVIDER_IDS), acceptedAt: z.string() })
     .optional(),
 });
 

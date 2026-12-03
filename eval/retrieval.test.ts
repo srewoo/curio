@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { RETRIEVAL } from '@/config/constants';
+import { groundednessThreshold } from '@/lib/rag/retriever';
 import type { VectorStore } from '@/lib/index/vector-store';
 import { GOLDEN, type GoldenItem } from './golden';
 import type { ChapterId } from './fixtures';
@@ -66,7 +67,7 @@ function printReport(): void {
   const inS = rows.map((r) => r.top);
   const ooS = ooc.map((r) => r.top);
   console.log(
-    `grounded accuracy @ ${RETRIEVAL.groundednessThreshold}: ${fmt(groundedAccuracy(all, RETRIEVAL.groundednessThreshold))} ` +
+    `grounded accuracy @ ${groundednessThreshold('fallback')}: ${fmt(groundedAccuracy(all, groundednessThreshold('fallback')))} ` +
       `(always-grounded baseline ${fmt(rows.length / all.length)}); AUC ${fmt(auc())}\n` +
       `top score in-chapter ${fmt(Math.min(...inS))}..${fmt(Math.max(...inS))}, ` +
       `out-of-chapter ${fmt(Math.min(...ooS))}..${fmt(Math.max(...ooS))}`,
@@ -99,13 +100,15 @@ describe('retrieval eval (lexical fallback embedder)', () => {
     expect(recallAt(subset('kid'), RETRIEVAL.topK)).toBeGreaterThanOrEqual(0.9);
   });
 
-  // The 0.35 threshold is tuned for neural (bge) cosine scores. Lexical scores
-  // live on a lower, overlapping scale: the production threshold scores worse than
-  // always answering "grounded" (0.881), even though AUC shows the scores do
-  // separate. We only guard against regressions; the real
-  // groundedness gate must be validated with the neural model in a browser.
+  // This eval runs the lexical fallback, so it checks the fallback threshold
+  // (RETRIEVAL.lexicalGroundednessThreshold). It must never refuse a real
+  // chapter question; off-topic ones are left to the tutor's grounding rule.
+  // The neural 0.35 threshold must be validated with the neural model in a browser.
   it('holds the groundedness floors', () => {
-    expect(groundedAccuracy(all, RETRIEVAL.groundednessThreshold)).toBeGreaterThanOrEqual(0.44);
+    const t = groundednessThreshold('fallback');
+    const keep = rows.filter((r) => r.top >= t).length / rows.length;
+    expect(keep).toBe(1);
+    expect(groundedAccuracy(all, t)).toBeGreaterThanOrEqual(0.85);
     expect(auc()).toBeGreaterThanOrEqual(0.72);
   });
 });

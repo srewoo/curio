@@ -7,7 +7,10 @@ import type { ChapterProgress } from '@/types/progress';
 import { getProgress, loadAllProgress, recordAttempt, topicLabel, clearAllProgress, renameProgress, deleteProgress, normalizeChapterKey } from '@/lib/progress/store';
 import { findModel } from '@/config/providers';
 import { PUZZLE, WEB_SEARCH } from '@/config/constants';
-import { loadSettings, saveSettings as persistSettings, hasApiKey } from '@/lib/storage/settings-store';
+import { loadSettings, saveSettings as persistSettings, isProviderReady } from '@/lib/storage/settings-store';
+import { setLlmMeter } from '@/lib/llm/client';
+import { warmModelCache } from '@/lib/llm/models/cache';
+import { useNavigation } from './navigation';
 import { VectorStore } from '@/lib/index/vector-store';
 import type { IngestProgress } from '@/lib/ingest/pipeline';
 import type { ChapterSpan } from '@/lib/ingest/chapters';
@@ -96,6 +99,10 @@ interface CurioContextValue {
   readonly openStudy: () => void;
   readonly startCustomQuiz: (questions: AssessmentQuestion[], source: BankSource) => void;
   readonly memoryText: string; // cross-chapter journal the tutor is given ('' when off/empty)
+  // Back / Home from any screen (src/state/navigation.ts)
+  readonly canGoBack: boolean;
+  readonly goBack: () => void;
+  readonly goHome: () => void;
 }
 
 const CurioContext = createContext<CurioContextValue | null>(null);
@@ -154,13 +161,31 @@ export function CurioProvider({ children }: { children: ReactNode }): JSX.Elemen
 
   const ingest = useIngest({ settings, goTo: setScreen, setBanner, onReady: onChapterReady });
 
+  // Every model call is metered at the client funnel (src/lib/llm/client.ts).
+  // Calls during an import aren't blocked mid-way (that would leave a half-read
+  // chapter) but are still counted.
+  const screenRef = useRef<Screen>(screen);
+  screenRef.current = screen;
+  useEffect(() => {
+    setLlmMeter({
+      blocked: () => budgetRef.current.state() === 'exceeded' && screenRef.current !== 'ingesting',
+      record: (req, usage) => {
+        const model = findModel(req.provider, req.model);
+        if (model) budgetRef.current.add(usage, model);
+        if (req.kind === 'webSearch') budgetRef.current.addUsd(WEB_SEARCH.feeEstimateUsd);
+      },
+    });
+    return () => setLlmMeter(null);
+  }, []);
+
 
   useEffect(() => {
     void (async () => {
+      await warmModelCache(); // live model lists → prices + dropdowns before anything renders them
       const activeSettings = await loadSettings();
       setSettings(activeSettings);
       
-      const ok = await hasApiKey();
+      const ok = await isProviderReady(activeSettings);
       if (!ok) {
         setScreen('onboarding');
       } else {
@@ -183,16 +208,17 @@ export function CurioProvider({ children }: { children: ReactNode }): JSX.Elemen
   }, []);
 
   const refreshKey = useCallback(async () => {
-    const ok = await hasApiKey();
-    setSettings(await loadSettings());
-    setScreen(ok ? 'upload' : 'onboarding');
+    const fresh = await loadSettings();
+    setSettings(fresh);
+    setScreen((await isProviderReady(fresh)) ? 'upload' : 'onboarding');
   }, []);
 
   const saveSettings = useCallback(async (s: Settings) => {
     await persistSettings(s);
     setSettings(s);
-    budgetRef.current = new SessionBudget(s.sessionBudgetUsd);
-    setScreen((await hasApiKey()) ? prevScreenRef.current : 'onboarding');
+    // Keep what was already spent: a new cap applies to this session's spend.
+    budgetRef.current = new SessionBudget(s.sessionBudgetUsd, budgetRef.current.spentUsd);
+    setScreen((await isProviderReady(s)) ? prevScreenRef.current : 'onboarding');
   }, []);
 
   const openSettings = useCallback(() => {
@@ -319,7 +345,7 @@ export function CurioProvider({ children }: { children: ReactNode }): JSX.Elemen
   // chapter, and safety-reviewed for young children before it is shown.
   const answerExplanation = useCallback(
     async (store: VectorStore, text: string): Promise<ChatTurn> => {
-      const topic = checkTopic(text);
+      const topic = checkTopic(text, settings.language);
       if (!topic.allowed) {
         learning.cancelExplain();
         return { id: nextId(), role: 'tutor', text: topic.redirect!, groundedChunkIds: [] };
@@ -332,7 +358,7 @@ export function CurioProvider({ children }: { children: ReactNode }): JSX.Elemen
       }
       return turn;
     },
-    [learning.answerExplain, learning.cancelExplain, settings.ageBand, settings.provider],
+    [learning.answerExplain, learning.cancelExplain, settings.ageBand, settings.provider, settings.language],
   );
 
   const ask = useCallback(
@@ -365,17 +391,14 @@ export function CurioProvider({ children }: { children: ReactNode }): JSX.Elemen
             id: nextId(),
             role: 'tutor',
             text: result.text,
-            groundedChunkIds: result.kind === 'web' ? [] : result.retrieved.map((r) => r.chunk.id),
+            // Only a real chapter answer is grounded; refusals (not in chapter,
+            // withheld by the safety review) cite nothing and can't be storyboarded.
+            groundedChunkIds: result.kind === 'answer' ? result.retrieved.map((r) => r.chunk.id) : [],
             followUps: result.kind === 'answer' ? result.followUps.map((t) => ({ text: t })) : [],
             arithmeticFlag: result.kind === 'answer' ? result.arithmeticFlag : false,
             webSources: result.kind === 'web' ? result.sources : undefined,
             searchEntryHtml: result.kind === 'web' ? result.searchEntryHtml : undefined,
           };
-          if (result.kind === 'answer' || result.kind === 'web' || (result.kind === 'refusal' && result.usage)) {
-            const model = findModel(settings.provider, settings.textModel);
-            if (model && result.usage) budgetRef.current.add(result.usage, model);
-            if (result.kind === 'web') budgetRef.current.addUsd(WEB_SEARCH.feeEstimateUsd);
-          }
         }
         const nextHistory = [...history, userTurn, tutorTurn];
         setHistory(nextHistory);
@@ -488,6 +511,12 @@ export function CurioProvider({ children }: { children: ReactNode }): JSX.Elemen
   }, [summary, learning.closeChapter]);
 
   const vectorStore = useCallback(() => storeRef.current, []);
+  const hasChapter = useCallback(() => storeRef.current !== null, []);
+  // Leaving a flashcard review by Back/Home must refresh mastery like "Done" does.
+  const onLeave = useCallback((from: Screen) => {
+    if (from === 'review') void learning.reload();
+  }, [learning.reload]);
+  const nav = useNavigation(screen, setScreen, hasChapter, onLeave);
   const openStudy = useCallback(() => setScreen('study'), []);
   // A quiz from ready-made questions (question bank practice, a teacher's
   // worksheet, or sample-test practice) — graded and recorded like any quiz.
@@ -562,8 +591,11 @@ export function CurioProvider({ children }: { children: ReactNode }): JSX.Elemen
       openStudy,
       startCustomQuiz,
       memoryText: learning.memoryText,
+      canGoBack: nav.canGoBack,
+      goBack: nav.goBack,
+      goHome: nav.goHome,
     }),
-    [learning.memoryText, vectorStore, openStudy, startCustomQuiz, assessmentKind, startPlacement, streamingText, learning.concepts, learning.mastery, learning.explainTarget, learning.cancelExplain, learning.learnerNote, startExplain, reviewScope, startReview, endReview, sourcesFor, persistLearnerNote, ingest.progress, ingest.note, ingest.choices, ingest.capturable, ingest.selectChapterSpan, ingest.openBookChapters, ingest.startCapture, ingest.startIngest, screen, settings, summary, history, turnCount, puzzle, thinking, banner, assessmentQuestions, assessmentResult, assessmentBusy, priorProgress, recentProgress, openSettings, closeSettings, saveSettings, refreshKey, ask, dismissPuzzle, notePuzzleResult, clearChapter, startAssessment, submitAssessment, backToChat, goToDashboard, backToLibrary, clearProgress, loadChapterSession, renameChapter, deleteChapter],
+    [nav.canGoBack, nav.goBack, nav.goHome, learning.memoryText, vectorStore, openStudy, startCustomQuiz, assessmentKind, startPlacement, streamingText, learning.concepts, learning.mastery, learning.explainTarget, learning.cancelExplain, learning.learnerNote, startExplain, reviewScope, startReview, endReview, sourcesFor, persistLearnerNote, ingest.progress, ingest.note, ingest.choices, ingest.capturable, ingest.selectChapterSpan, ingest.openBookChapters, ingest.startCapture, ingest.startIngest, screen, settings, summary, history, turnCount, puzzle, thinking, banner, assessmentQuestions, assessmentResult, assessmentBusy, priorProgress, recentProgress, openSettings, closeSettings, saveSettings, refreshKey, ask, dismissPuzzle, notePuzzleResult, clearChapter, startAssessment, submitAssessment, backToChat, goToDashboard, backToLibrary, clearProgress, loadChapterSession, renameChapter, deleteChapter],
   );
 
   return <CurioContext.Provider value={value}>{children}</CurioContext.Provider>;
@@ -583,6 +615,7 @@ function bannerForCode(): Record<string, string> {
     server: 'The provider had a hiccup. Please try again.',
     network: "Couldn't reach the provider. Check your connection.",
     blocked: 'That response was blocked for safety. Try rephrasing.',
+    budget: "We've reached this session's budget. A grown-up can raise it in Settings.",
     unknown: 'Something went wrong. Please try again.',
   };
 }

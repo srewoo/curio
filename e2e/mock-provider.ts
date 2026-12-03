@@ -14,6 +14,11 @@ const concepts = [
   { name: 'Condensation', kind: 'idea', front: 'What is condensation?', back: 'Vapour cooling into droplets.' },
 ];
 
+// What the mock key "can use" (GET /v1/models).
+export const LIVE_MODELS = [
+  { id: 'claude-sonnet-5', display_name: 'Claude Sonnet 5' },
+  { id: 'claude-test-7', display_name: 'Claude Test 7' },
+];
 export const TRANSLATION = 'वाष्पीकरण तब होता है जब सूरज पानी को गर्म करता है।';
 export const STORYBOARD = {
   title: 'How water becomes vapour',
@@ -74,6 +79,9 @@ function sse(text: string): string {
 
 export async function mockAnthropic(route: Route): Promise<void> {
   if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { ...headers, 'access-control-allow-headers': '*' } });
+  if (route.request().method() === 'GET' && route.request().url().includes('/v1/models')) {
+    return route.fulfill({ status: 200, headers, contentType: 'application/json', body: JSON.stringify({ data: LIVE_MODELS, has_more: false }) });
+  }
   const body = route.request().postDataJSON() as Parameters<typeof replyFor>[0] & { stream?: boolean };
   const text = replyFor(body);
   if (body.stream) {

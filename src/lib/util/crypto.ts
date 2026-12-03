@@ -1,3 +1,9 @@
+// AES-GCM-256 "encryption at rest" for chrome.storage.local. Threat model, said
+// plainly: the key is generated once and stored in the SAME profile storage
+// (curio.sessionCryptoKey), so this stops casual viewing of storage — not anyone
+// who can run code in, or read, this Chrome profile. User-facing copy must not
+// claim more (privacy.html "About encrypted"). Deriving the key from the parent
+// PIN would be stronger but would make the child unlock Curio on every launch.
 const KEY_STORAGE_KEY = 'curio.sessionCryptoKey';
 
 // Helper to convert ArrayBuffer to Base64

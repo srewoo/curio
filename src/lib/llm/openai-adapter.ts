@@ -4,6 +4,7 @@ import type { ChatRequest, LlmMessage, VisionRequest } from '@/types/messages';
 import { cleanSources } from './web-sources';
 import { AdapterError, postOk, statusToCode, type DeltaHandler, type LlmResult, type ProviderAdapter } from './provider';
 import { readSse } from './sse';
+import { chatParams, isReasoningModel, responsesParams } from './openai-params';
 
 // OpenAI Chat Completions adapter. Responses are zod-validated (CLAUDE.md §2).
 const BASE = PROVIDERS.openai.apiBase;
@@ -17,6 +18,14 @@ const responseSchema = z.object({
 
 function toMessages(system: string, messages: readonly LlmMessage[]): unknown[] {
   return [{ role: 'system', content: system }, ...messages.filter((m) => m.role !== 'system')];
+}
+
+// A reasoning model that spends its whole allowance thinking returns an empty
+// answer. Fail clearly (no retry: same request, same outcome) rather than show
+// a blank reply; a safety review then fails closed.
+function assertAnswered(body: unknown, text: string): void {
+  const model = (body as { model?: string }).model ?? '';
+  if (!text && isReasoningModel(model)) throw new AdapterError('unknown', 'The model ran out of room before answering.');
 }
 
 async function call(apiKey: string, body: unknown): Promise<LlmResult> {
@@ -33,8 +42,10 @@ async function call(apiKey: string, body: unknown): Promise<LlmResult> {
   if (!res.ok) throw new AdapterError(statusToCode(res.status), `OpenAI error ${res.status}.`);
   const parsed = responseSchema.safeParse(await res.json());
   if (!parsed.success) throw new AdapterError('unknown', 'Unexpected OpenAI response shape.');
+  const text = (parsed.data.choices[0]?.message.content ?? '').trim();
+  assertAnswered(body, text);
   return {
-    text: (parsed.data.choices[0]?.message.content ?? '').trim(),
+    text,
     usage: {
       inputTokens: parsed.data.usage?.prompt_tokens ?? 0,
       outputTokens: parsed.data.usage?.completion_tokens ?? 0,
@@ -63,6 +74,14 @@ export async function readChatCompletionStream(res: Response, onDelta: DeltaHand
     if (c.data.usage) usage = { inputTokens: c.data.usage.prompt_tokens, outputTokens: c.data.usage.completion_tokens };
   });
   return { text: text.trim(), usage };
+}
+
+function chatBody(req: ChatRequest): Record<string, unknown> {
+  return {
+    model: req.model,
+    ...chatParams(req.model, req.maxTokens ?? 1024, req.temperature ?? 0.3),
+    messages: toMessages(req.system, req.messages),
+  };
 }
 
 const responsesSchema = z.object({
@@ -95,7 +114,7 @@ export const openaiAdapter: ProviderAdapter = {
           instructions: req.system,
           input: req.question,
           tools: [{ type: 'web_search' }],
-          max_output_tokens: req.maxTokens ?? 1024,
+          ...responsesParams(req.model, req.maxTokens ?? 1024),
         }),
       },
       'OpenAI',
@@ -111,37 +130,37 @@ export const openaiAdapter: ProviderAdapter = {
   },
 
   async chatStream(apiKey, req, onDelta): Promise<LlmResult> {
-    const res = await postOk(
-      `${BASE}/v1/chat/completions`,
-      {
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
-        body: JSON.stringify({
-          model: req.model,
-          temperature: req.temperature ?? 0.3,
-          max_tokens: req.maxTokens ?? 1024,
-          messages: toMessages(req.system, req.messages),
-          stream: true,
-          stream_options: { include_usage: true },
-        }),
-      },
-      'OpenAI',
-    );
-    return readChatCompletionStream(res, onDelta);
+    let res: Response;
+    try {
+      res = await postOk(
+        `${BASE}/v1/chat/completions`,
+        {
+          headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
+          body: JSON.stringify({ ...chatBody(req), stream: true, stream_options: { include_usage: true } }),
+        },
+        'OpenAI',
+      );
+    } catch (err) {
+      // Some reasoning models (e.g. o3) only stream for verified organisations
+      // and answer 400. Nothing has been shown yet, so answer without streaming.
+      if (!(err instanceof AdapterError) || err.code !== 'unknown' || !isReasoningModel(req.model)) throw err;
+      const full = await call(apiKey, chatBody(req));
+      onDelta(full.text);
+      return full;
+    }
+    const out = await readChatCompletionStream(res, onDelta);
+    assertAnswered({ model: req.model }, out.text);
+    return out;
   },
 
   async chat(apiKey, req: ChatRequest): Promise<LlmResult> {
-    return call(apiKey, {
-      model: req.model,
-      temperature: req.temperature ?? 0.3,
-      max_tokens: req.maxTokens ?? 1024,
-      messages: toMessages(req.system, req.messages),
-    });
+    return call(apiKey, chatBody(req));
   },
 
   async vision(apiKey, req: VisionRequest): Promise<LlmResult> {
     return call(apiKey, {
       model: req.model,
-      max_tokens: req.maxTokens ?? 2048,
+      ...chatParams(req.model, req.maxTokens ?? 2048, undefined),
       messages: [
         { role: 'system', content: req.system },
         {
@@ -158,7 +177,16 @@ export const openaiAdapter: ProviderAdapter = {
     });
   },
 
+  // Free and model-agnostic: confirms the key AND that it can use this model,
+  // without a chat call (reasoning models can't answer in 1 token).
   async validateKey(apiKey, model): Promise<void> {
-    await call(apiKey, { model, max_tokens: 1, messages: [{ role: 'user', content: 'hi' }] });
+    let res: Response;
+    try {
+      res = await fetch(`${BASE}/v1/models/${encodeURIComponent(model)}`, { headers: { authorization: `Bearer ${apiKey}` } });
+    } catch {
+      throw new AdapterError('network', 'Could not reach OpenAI.');
+    }
+    // 404 = this key can't use that model (not a bad key).
+    if (!res.ok) throw new AdapterError(statusToCode(res.status), res.status === 404 ? `This key can't use ${model}.` : `OpenAI error ${res.status}.`);
   },
 };

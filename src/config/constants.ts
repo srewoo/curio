@@ -30,6 +30,13 @@ export const RETRIEVAL = {
   // Below this max cosine similarity we treat the query as "not in this
   // chapter" and refuse rather than answer (PRD §6.4, §6.7).
   groundednessThreshold: 0.35, // TRD §17 O4 — tuned on eval set
+  // Lexical fallback embedder (no neural model). Its scores don't separate
+  // in-chapter from off-topic questions (eval/: off-topic tops 0.18–0.34, real
+  // ones from 0.14; best cut differs per chapter), so any cut that rejects
+  // off-topic questions also refuses real ones. Keep a near-zero-overlap floor
+  // only and let the tutor's own grounding rule decline off-topic questions.
+  // Eval: keeps 100% of in-chapter questions (accuracy 0.493 → 0.881).
+  lexicalGroundednessThreshold: 0.12,
 } as const;
 
 export const PUZZLE = {

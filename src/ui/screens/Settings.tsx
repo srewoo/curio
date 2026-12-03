@@ -1,13 +1,16 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { AGE_BANDS, LANGUAGES, PROVIDERS, coerceUnifiedModelId, defaultUnifiedModelId, unifiedModels, type ProviderId } from '@/config/providers';
 import type { Settings as SettingsModel } from '@/types/settings';
 import { clearApiKey, setApiKey } from '@/lib/storage/settings-store';
 import { callBroker } from '@/lib/llm/client';
 import { useCurio } from '@/state/store';
 import { Brand } from '@/ui/components/Brand';
+import { ChromeAiSetup } from '@/ui/components/ChromeAiSetup';
+import { useLiveModels } from '@/ui/hooks/useLiveModels';
 import { PinGate } from '@/ui/components/PinGate';
 import { effectiveTutorMode, type TutorMode } from '@/types/settings';
 import { hashPin } from '@/lib/util/pin';
+import { clearPinLock } from '@/lib/util/pin-lock';
 import { LEARNER_NOTE_MAX } from '@/lib/profile/store';
 
 // Settings (mockup screen 5). Age, language, provider, models, API key.
@@ -25,6 +28,24 @@ export function Settings(): JSX.Element {
   const [reConsented, setReConsented] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const spec = PROVIDERS[draft.provider];
+  const onDevice = !spec.needsKey;
+  const live = useLiveModels(draft.provider);
+  const { load: loadLive } = live;
+
+  // The saved key's model list (cached 24 h). Another provider needs its own key first.
+  useEffect(() => {
+    if (PROVIDERS[settings.provider].needsKey && draft.provider === settings.provider) void loadLive(settings.provider);
+  }, [draft.provider, settings.provider, loadLive]);
+
+  async function checkNewKey(): Promise<void> {
+    if (await live.checkKey(draft.provider, newKey)) {
+      setNewKey('');
+      const ids = unifiedModels(draft.provider).map((m) => m.id);
+      if (!ids.includes(draft.textModel)) pickModel(defaultUnifiedModelId(draft.provider));
+    }
+  }
+  const [localReady, setLocalReady] = useState(false);
+  const onLocalStatus = useCallback((ready: boolean) => setLocalReady(ready), []);
   const providerLabel = spec.label;
   // Consent is provider-specific — a provider switch requires re-confirmation.
   const needsConsent = draft.provider !== settings.consent?.provider;
@@ -39,7 +60,9 @@ export function Settings(): JSX.Element {
 
   function pickProvider(id: ProviderId): void {
     const model = defaultUnifiedModelId(id);
-    update({ provider: id, textModel: model, visionModel: model });
+    // The on-device model is English-only and can't search the web.
+    const local = !PROVIDERS[id].needsKey;
+    update({ provider: id, textModel: model, visionModel: model, ...(local ? { language: 'en', webSearch: false } : {}) });
   }
 
   async function save(): Promise<void> {
@@ -48,11 +71,15 @@ export function Settings(): JSX.Element {
       setStatus('The PIN must be 4 to 6 digits.');
       return;
     }
+    if (onDevice && !localReady) {
+      setStatus("Chrome's built-in model isn't ready yet — download it first.");
+      return;
+    }
     if (needsConsent && !reConsented) {
       setStatus(`Please confirm consent for ${providerLabel} before saving.`);
       return;
     }
-    if (newKey.trim().length >= 8) {
+    if (!onDevice && newKey.trim().length >= 8) {
       await setApiKey(newKey.trim());
       const res = await callBroker({ kind: 'validateKey', provider: draft.provider, model: draft.textModel });
       if (!res.ok) {
@@ -71,11 +98,12 @@ export function Settings(): JSX.Element {
 
   async function forgotPin(): Promise<void> {
     await clearApiKey();
+    await clearPinLock();
     await saveSettings({ ...settings, pinHash: undefined });
   }
 
   if (!unlocked && settings.pinHash) {
-    return <PinGate pinHash={settings.pinHash} onUnlock={() => setUnlocked(true)} onCancel={closeSettings} onForgot={forgotPin} />;
+    return <PinGate pinHash={settings.pinHash} onRehash={(h) => void saveSettings({ ...settings, pinHash: h })} onUnlock={() => setUnlocked(true)} onCancel={closeSettings} onForgot={forgotPin} />;
   }
 
   const mode = effectiveTutorMode(draft);
@@ -93,8 +121,8 @@ export function Settings(): JSX.Element {
         </div>
       </Row>
 
-      <Row label="Language" hint="Chat and puzzles will be in this language.">
-        <select className="curio-input min-w-[160px]" value={draft.language} onChange={(e) => update({ language: e.target.value })}>
+      <Row label="Language" hint={onDevice ? "Chrome's built-in model answers in English only." : 'Chat and puzzles will be in this language.'}>
+        <select className="curio-input min-w-[160px]" value={draft.language} disabled={onDevice} onChange={(e) => update({ language: e.target.value })}>
           {LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}
         </select>
       </Row>
@@ -116,7 +144,7 @@ export function Settings(): JSX.Element {
 
       <Row label="Web search" hint="When a question isn't in the chapter, search the web through your AI provider. Answers are labelled and list their sources. Each search adds a small provider fee.">
         <label className="flex items-center gap-2 text-sm cursor-pointer">
-          <input type="checkbox" className="accent-[#5DCAA5]" checked={draft.webSearch ?? false} onChange={(e) => update({ webSearch: e.target.checked })} />
+          <input type="checkbox" className="accent-[#5DCAA5]" disabled={onDevice} checked={!onDevice && (draft.webSearch ?? false)} onChange={(e) => update({ webSearch: e.target.checked })} />
           Allow
         </label>
       </Row>
@@ -136,7 +164,7 @@ export function Settings(): JSX.Element {
       <div className="py-3.5 border-b border-line">
         <div className="text-sm text-ink">About your child <span className="text-ink-3">(optional)</span></div>
         <div className="text-xs text-ink-3 mt-0.5 mb-2">
-          Helps Curio pick examples and pace — e.g. "loves football, finds long paragraphs hard". Please don't include names or school. Encrypted on this device.
+          Helps Curio pick examples and pace — e.g. "loves football, finds long paragraphs hard". Please don't include names or school. Stored only on this device.
         </div>
         <textarea
           className="curio-input w-full min-h-[64px]"
@@ -172,16 +200,27 @@ export function Settings(): JSX.Element {
 
       <Row label="AI model" hint="Reads your chapter photos and answers questions.">
         <select className="curio-input min-w-[160px]" value={draft.textModel} onChange={(e) => pickModel(e.target.value)}>
-          {unifiedModels(draft.provider).map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+          {!live.models.some((m) => m.id === draft.textModel) && <option value={draft.textModel}>{draft.textModel}</option>}
+          {live.models.map((m) => <option key={m.id} value={m.id}>{m.label}{m.estimated ? ' (price estimated)' : ''}</option>)}
         </select>
       </Row>
 
-      <Row label="API key" hint={`Lets Curio use your ${providerLabel} account. It stays on this device and is sent only to ${providerLabel} — never to us.`}>
-        <div className="flex gap-2">
-          <input className="curio-input font-mono min-w-[200px]" type="password" placeholder="Paste a new key to replace" value={newKey} onChange={(e) => setNewKey(e.target.value)} />
-          <button className="curio-btn" onClick={() => void clearApiKey()}>Clear key</button>
+      {onDevice ? (
+        <div className="py-3.5 border-b border-line">
+          <ChromeAiSetup onStatus={onLocalStatus} />
         </div>
-      </Row>
+      ) : (
+        <Row label="API key" hint={`Lets Curio use your ${providerLabel} account. It stays on this device and is sent only to ${providerLabel} — never to us.`}>
+          <div className="flex gap-2">
+            <input className="curio-input font-mono min-w-[200px]" type="password" placeholder="Paste a new key to replace" aria-label="New API key" value={newKey} onChange={(e) => setNewKey(e.target.value)} />
+            <button className="curio-btn" disabled={live.busy || newKey.trim().length < 8} onClick={() => void checkNewKey()}>{live.busy ? 'Checking…' : 'Check key'}</button>
+            <button className="curio-btn" onClick={() => void clearApiKey()}>Clear key</button>
+          </div>
+        </Row>
+      )}
+      {!onDevice && live.note && (
+        <p role="status" className={`text-xs mt-1 text-right ${live.note.ok ? 'text-[#0F6E56]' : 'text-amber-ink'}`}>{live.note.message}</p>
+      )}
 
       {needsConsent && (
         <label className="flex items-start gap-2.5 mt-4 text-xs text-ink-2 leading-relaxed cursor-pointer">

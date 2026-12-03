@@ -1,4 +1,5 @@
 import type { ProviderId } from '@/config/providers';
+import type { RemoteModel } from '@/lib/llm/models/parse';
 
 // Contract between the popup page and the service-worker broker (TRD §3, §8).
 // The broker reads the API key from chrome.storage.local itself; the key is
@@ -26,6 +27,7 @@ export type BrokerErrorCode =
   | 'network'
   | 'blocked'
   | 'no_key'
+  | 'budget' // the parent's session budget is used up
   | 'unknown';
 
 export interface BrokerError {
@@ -76,10 +78,24 @@ export interface ValidateKeyRequest {
   readonly model: string;
 }
 
-export type BrokerRequest = ChatRequest | VisionRequest | ValidateKeyRequest | WebSearchRequest;
+// Which models the stored key can use (src/lib/llm/models). Free; no content.
+export interface ListModelsRequest {
+  readonly kind: 'listModels';
+  readonly provider: ProviderId;
+  readonly model: string; // unused; keeps every request shaped alike
+}
+
+export type BrokerRequest = ChatRequest | VisionRequest | ValidateKeyRequest | WebSearchRequest | ListModelsRequest;
 
 export type BrokerResponse =
-  | { readonly ok: true; readonly text: string; readonly usage: LlmUsage; readonly sources?: readonly WebSource[]; readonly searchEntryHtml?: string }
+  | {
+      readonly ok: true;
+      readonly text: string;
+      readonly usage: LlmUsage;
+      readonly sources?: readonly WebSource[];
+      readonly searchEntryHtml?: string;
+      readonly models?: readonly RemoteModel[]; // listModels only
+    }
   | { readonly ok: false; readonly error: BrokerError };
 
 // Streaming chat is delivered over a long-lived Port named `STREAM_PORT`.

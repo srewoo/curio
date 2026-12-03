@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { ProviderId } from '@/config/providers';
 import type { ChapterSummary, RetrievedChunk } from '@/types/session';
 import type { VectorStore } from '@/lib/index/vector-store';
-import { embed } from '@/lib/index/embeddings';
+import { embed, getEmbeddingMode } from '@/lib/index/embeddings';
 import { callBroker } from '@/lib/llm/client';
 import { buildContextBlock, buildSummaryPrompt, FOLLOWUP_INSTRUCTION } from './prompt';
 import { extractJson } from '@/lib/util/json';
@@ -16,11 +16,16 @@ export interface Retrieval {
   readonly grounded: boolean; // max score ≥ threshold (PRD §6.4/§6.7)
 }
 
+// Neural and lexical scores live on different scales (see RETRIEVAL).
+export function groundednessThreshold(mode: ReturnType<typeof getEmbeddingMode>): number {
+  return mode === 'fallback' ? RETRIEVAL.lexicalGroundednessThreshold : RETRIEVAL.groundednessThreshold;
+}
+
 export async function retrieve(store: VectorStore, query: string): Promise<Retrieval> {
   const q = await embed(query);
   const chunks = store.search(q, RETRIEVAL.topK);
   const top = chunks[0]?.score ?? 0;
-  return { chunks, grounded: top >= RETRIEVAL.groundednessThreshold };
+  return { chunks, grounded: top >= groundednessThreshold(getEmbeddingMode()) };
 }
 
 const summarySchema = z.object({ overview: z.string(), starters: z.array(z.string()).min(1) });

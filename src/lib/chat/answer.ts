@@ -49,7 +49,7 @@ export async function produceAnswer(
   userText: string,
   opts: AnswerOptions = {},
 ): Promise<AnswerResult> {
-  const topic = checkTopic(userText);
+  const topic = checkTopic(userText, settings.language);
   if (!topic.allowed) return { kind: 'refusal', text: topic.redirect!, retrieved: [] };
 
   const { chunks, grounded } = await retrieve(store, userText);

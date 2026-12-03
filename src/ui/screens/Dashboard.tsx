@@ -104,7 +104,7 @@ export function Dashboard(): JSX.Element {
         <div>
           <h1 className="text-xl font-medium tracking-tight">Performance Dashboard</h1>
           <p className="text-xs text-ink-3">
-            Local-only encrypted tracking of your learning progress
+            Learning progress, kept only on this computer
             <span className="hidden print:inline"> · printed {new Date().toLocaleDateString()}</span>
           </p>
         </div>

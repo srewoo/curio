@@ -24,7 +24,7 @@ npm run dev          # vite dev server / HMR
 ## Architecture (TRD §3)
 
 - **Popup page** (React + TS + Tailwind) owns **all** session state — chapter extracts, embeddings, vector store, chat.
-- **Encrypted Local Storage**: Session data is automatically serialized, encrypted using browser-native `AES-GCM-256`, and saved in `chrome.storage.local` to survive popup closures.
+- **Local storage, scrambled at rest**: Session data is serialized, encrypted with browser-native `AES-GCM-256`, and saved in `chrome.storage.local` to survive popup closures. The key is stored in the same profile (`curio.sessionCryptoKey`), so this guards against casual viewing only — not against anyone with access to the Chrome profile.
 - **Service worker** is a **stateless broker**: attaches the API key (read from `chrome.storage.local`), applies retry/backoff, and returns results. Holds no chapter state (MV3 workers are evicted when idle).
 - **Only egress:** the selected provider's HTTPS API + a one-time embedding-model weights fetch (cached in the browser, not bundled).
 
@@ -49,8 +49,8 @@ npm run dev          # vite dev server / HMR
 * **MV3 Scaffold**: Client-side extension skeleton designed for child-safe education.
 * **Provider Adapters**: OpenAI, Anthropic, Gemini, and **OpenRouter** API key integrations with full text + vision capabilities.
 * **Local In-Browser RAG**: Cosine vector store, chunking, and local vector embeddings using transformers.js **with automatic lexical fallback** if SIMD/WASM is disabled under Chrome CSP.
-* **Encrypted Session Resiliency & Chapter Library**: Native AES-GCM-256 local storage encryption. Saves up to 5 concurrent chapter summaries, vector chunks, chat histories, and budgets. Click any card in the library list to restore its state instantly, or use inline controls to rename or delete chapters from local storage.
-* **Encrypted Performance Dashboard**: Visualizes assessment attempt histories over time using custom lightweight SVG progression sparklines, tracking score gains and weak-to-strong subject review lists.
+* **Session Resiliency & Chapter Library**: Stored locally, scrambled with AES-GCM-256 (casual-viewing protection; see Architecture). Saves up to 5 concurrent chapter summaries, vector chunks, chat histories, and budgets. Click any card in the library list to restore its state instantly, or use inline controls to rename or delete chapters from local storage.
+* **Performance Dashboard**: Visualizes assessment attempt histories over time using custom lightweight SVG progression sparklines, tracking score gains and weak-to-strong subject review lists.
 * **Interactive SVG & Mermaid Diagrams**: Lazily parses Mermaid flowchart markdown blocks and compiles custom responsive SVGs dynamically inside user chats to plot water cycles, geometry, coordinate planes, and math concepts.
 * **Math & LaTeX Integrity**: KaTeX MathML native rendering (saving bundle space) backed by a local `mathjs` **arithmetic verifier** that flags tutor math slips and limits assessment credit for invalid student calculations.
 * **Child Safety Measures**: Pre-filter RegExp blockages, dynamic age-based system prompting (under 9, 10-13, 14+), parental minors-consent screens, prompt-injection sanitization, and secondary LLM safety checks.
@@ -68,6 +68,12 @@ npm run dev          # vite dev server / HMR
 * **Parent tools**: weekly summary + per-concept mastery bars on the Dashboard, an optional encrypted learner note, and the **Settings PIN lock** (forgot-PIN reset also clears the API key).
 * **Tests**: 89 unit tests (`npm test`) and 10 end-to-end tests (`npm run test:e2e`) that drive the built extension in Chromium with the AI provider mocked (`e2e/mock-provider.ts`) — covering upload → streamed cited answer, placement, library, EPUB/PDF books, web search on/off, PIN lock, export, and page capture.
 
+**Also new:**
+* **Chrome's built-in AI** (`src/lib/llm/chrome-ai.ts`): pick "Chrome's built-in AI (Gemini Nano)" — no API key, free, on-device. Runs in the Curio window via the Prompt API (Chrome 138+; needs ~22 GB free disk and a >4 GB GPU or 16 GB RAM), bypassing the key-holding service worker. English only, small context window (the chapter excerpt is trimmed to fit, keeping the question), no web search.
+* **Every model call is metered** at the client funnel (`src/lib/llm/client.ts`) against the session budget; once it's used up, calls are refused (except mid-import and key checks).
+* **Settings PIN**: PBKDF2-SHA256 (600k iterations), legacy hashes upgraded on unlock, lockout after 5 wrong tries (1 → 60 min).
+* **Safety filter**: context-aware (biology terms like "sex cells" allowed) and covers Hindi, Bengali, Telugu, Marathi, Tamil and romanized Hindi — non-English lists need native-speaker review.
+
 **New in 1.3 (ideas adapted from DeepTutor):**
 * **Adaptive review schedule** (`src/lib/mastery/scheduler.ts`): FSRS-4.5 stability/difficulty model with per-concept-kind starting stability; ratings capped at "Good" so a lucky multiple-choice answer can't push a review out by months. Existing progress migrates.
 * **Learning path** (Study → My path): concepts in teaching order with "I can…" goals and prerequisites; the next step is re-planned locally from mastery (shore up a struggling concept's foundation first).
@@ -82,9 +88,9 @@ npm run dev          # vite dev server / HMR
 * Under-11s: every generated translation, word meaning and storyboard passes the second-pass safety review (fails closed).
 
 **Known follow-ups (tracked in TRD §16/§17):**
-- **Groundedness threshold with the lexical fallback embedder** is miscalibrated (eval: 0.49 accuracy at 0.35 vs AUC 0.80) — needs a fallback-specific threshold tuned against the eval set.
+- **Lexical fallback can't detect off-topic questions** (eval: score ranges overlap), so in that mode the gate only rejects near-zero overlap and the tutor's grounding rule declines the rest; web-search fallback rarely triggers in that mode.
 - **Network-loss resumability** during ingest (PRD §6.9): per-page failures are handled; whole-ingest resume is not.
 
 ## Privacy
 
-Chapter content and history live encrypted in local storage, and can be manually cleared at any time via the "Discard" header button or the "Clear Assessment History" dashboard button. The API key is stored in `chrome.storage.local`, never synced, never placed in page state. Your chosen LLM provider sees the chapter content and questions (disclosed at setup).
+Chapter content and history live in local storage, scrambled with AES-GCM (the key is in the same profile, so this stops casual viewing, not someone with access to the Chrome profile), and can be manually cleared at any time via the "Discard" header button or the "Clear Assessment History" dashboard button. The API key is stored in `chrome.storage.local`, never synced, never placed in page state. Your chosen LLM provider sees the chapter content and questions (disclosed at setup).
