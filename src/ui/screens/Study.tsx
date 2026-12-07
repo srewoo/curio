@@ -4,20 +4,22 @@ import { Icon } from '@/ui/components/Icon';
 import { PathTab } from '@/ui/study/PathTab';
 import { ReaderTab } from '@/ui/study/ReaderTab';
 import { QuestionsTab } from '@/ui/study/QuestionsTab';
+import { LessonTab } from '@/ui/study/LessonTab';
 
-type Tab = 'path' | 'read' | 'questions';
+type Tab = 'lesson' | 'path' | 'read' | 'questions';
 
 const TABS: readonly { readonly id: Tab; readonly label: string }[] = [
+  { id: 'lesson', label: 'Lesson' },
   { id: 'path', label: 'My path' },
   { id: 'read', label: 'Read' },
   { id: 'questions', label: 'Questions' },
 ];
 
-// Study tools for the open chapter: learning path, reading mode, and the
+// Study tools for the open chapter: guided lesson, learning path, reading mode, and the
 // question bank (practice, worksheet import, sample-test practice).
 export function Study(): JSX.Element {
   const { summary, backToChat } = useCurio();
-  const [tab, setTab] = useState<Tab>('path');
+  const [tab, setTab] = useState<Tab>('lesson');
 
   return (
     <div className="flex flex-col min-h-[340px]">
@@ -42,6 +44,7 @@ export function Study(): JSX.Element {
       </div>
 
       <div role="tabpanel">
+        {tab === 'lesson' && <LessonTab />}
         {tab === 'path' && <PathTab />}
         {tab === 'read' && <ReaderTab />}
         {tab === 'questions' && <QuestionsTab />}

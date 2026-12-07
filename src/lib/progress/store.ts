@@ -10,7 +10,9 @@ const MAX_WEAK_TOPICS = 8;
 type ProgressMap = Record<string, ChapterProgress>;
 
 export function normalizeChapterKey(title: string): string {
-  return title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() || 'chapter';
+  // Unicode letters/digits/marks: ASCII-only keys collapsed every Hindi or
+  // Tamil title to 'chapter', so those chapters overwrote each other.
+  return title.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim() || 'chapter';
 }
 
 // A short, human-readable label for a missed question (for "review these" chips

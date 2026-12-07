@@ -3,6 +3,44 @@
 @tailwind utilities;
 
 @layer base {
+  /* Theme: light by default, dark when the system asks (unless the family
+     picked "light" in Settings), or when they picked "dark". RGB channels so
+     Tailwind opacity modifiers keep working. */
+  :root {
+    --c-paper: 250 247 242; --c-paper-2: 244 240 231; --c-paper-3: 241 237 229; --c-card: 255 253 248;
+    --c-ink: 44 44 42; --c-ink-2: 107 101 88; --c-ink-3: 122 115 104;
+    --c-line: 229 222 201; --c-line-2: 211 201 176;
+    --c-sage: 93 202 165; --c-sage-ink: 4 52 44; --c-sage-tint: 225 245 238; --c-sage-line: 159 225 203; --c-sage-deep: 15 110 86;
+    --c-amber-tint: 250 238 218; --c-amber-ink: 133 79 11;
+    --c-red-tint: 251 233 230; --c-red-ink: 163 54 42; --c-red-line: 224 169 160;
+    --c-userbubble: 231 239 230; --c-userink: 23 52 42; --c-shell: 239 234 224;
+    --c-code: 241 237 229; --c-cite-hover: 191 230 214;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme='light']) {
+    --c-paper: 28 27 25; --c-paper-2: 37 36 33; --c-paper-3: 43 42 39; --c-card: 34 33 30;
+    --c-ink: 236 232 223; --c-ink-2: 184 177 163; --c-ink-3: 160 153 139;
+    --c-line: 58 55 50; --c-line-2: 74 70 63;
+    --c-sage: 93 202 165; --c-sage-ink: 4 52 44; --c-sage-tint: 23 58 48; --c-sage-line: 46 107 87; --c-sage-deep: 127 220 187;
+    --c-amber-tint: 59 46 23; --c-amber-ink: 240 194 122;
+    --c-red-tint: 58 31 27; --c-red-ink: 242 164 151; --c-red-line: 122 59 51;
+    --c-userbubble: 42 58 48; --c-userink: 220 239 227; --c-shell: 21 20 18;
+    --c-code: 43 42 39; --c-cite-hover: 46 107 87;
+    color-scheme: dark;
+    }
+  }
+  :root[data-theme='dark'] {
+    --c-paper: 28 27 25; --c-paper-2: 37 36 33; --c-paper-3: 43 42 39; --c-card: 34 33 30;
+    --c-ink: 236 232 223; --c-ink-2: 184 177 163; --c-ink-3: 160 153 139;
+    --c-line: 58 55 50; --c-line-2: 74 70 63;
+    --c-sage: 93 202 165; --c-sage-ink: 4 52 44; --c-sage-tint: 23 58 48; --c-sage-line: 46 107 87; --c-sage-deep: 127 220 187;
+    --c-amber-tint: 59 46 23; --c-amber-ink: 240 194 122;
+    --c-red-tint: 58 31 27; --c-red-ink: 242 164 151; --c-red-line: 122 59 51;
+    --c-userbubble: 42 58 48; --c-userink: 220 239 227; --c-shell: 21 20 18;
+    --c-code: 43 42 39; --c-cite-hover: 46 107 87;
+    color-scheme: dark;
+  }
   html,
   body,
   #root {
@@ -10,8 +48,8 @@
   }
   body {
     /* Warm-paper shell from design/mockups.html */
-    background: #efeae0;
-    color: #2c2c2a;
+    background: rgb(var(--c-shell));
+    color: rgb(var(--c-ink));
     /* Accessibility: min 16px body text (PRD §7.4) */
     font-size: 16px;
     -webkit-font-smoothing: antialiased;
@@ -65,24 +103,24 @@
 .curio-prose li { margin: 2px 0; }
 .curio-prose strong { font-weight: 600; }
 .curio-prose code {
-  background: var(--paper-2, #F4F0E7); padding: 1px 5px; border-radius: 4px;
+  background: rgb(var(--c-paper-2)); padding: 1px 5px; border-radius: 4px;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em;
 }
 .curio-prose pre {
-  background: #F1EDE5; padding: 10px 12px; border-radius: 8px; overflow-x: auto; margin: 0 0 8px;
+  background: rgb(var(--c-code)); padding: 10px 12px; border-radius: 8px; overflow-x: auto; margin: 0 0 8px;
 }
 .curio-prose pre code { background: none; padding: 0; }
 .curio-prose math[display="block"] { margin: 6px 0; overflow-x: auto; }
 .curio-prose table { border-collapse: collapse; margin: 0 0 8px; font-size: 0.95em; }
-.curio-prose th, .curio-prose td { border: 1px solid #E5DEC9; padding: 4px 8px; text-align: left; }
+.curio-prose th, .curio-prose td { border: 1px solid rgb(var(--c-line)); padding: 4px 8px; text-align: left; }
 
 /* Page citation chips (src/lib/rag/citations.ts) */
 .curio-cite {
   display: inline-block; margin-left: 3px; padding: 0 6px; border-radius: 999px;
   font-size: 0.75em; line-height: 1.6; vertical-align: 1px; cursor: pointer;
-  background: #E1F5EE; color: #0F6E56; border: 1px solid #BFE6D6;
+  background: rgb(var(--c-sage-tint)); color: rgb(var(--c-sage-deep)); border: 1px solid rgb(var(--c-sage-line));
 }
-.curio-cite:hover, .curio-cite:focus-visible { background: #BFE6D6; outline: none; }
+.curio-cite:hover, .curio-cite:focus-visible { background: rgb(var(--c-cite-hover)); outline: none; }
 
 /* Flashcard flip (Review screen) */
 .curio-card-flip { perspective: 1000px; }

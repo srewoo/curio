@@ -10,3 +10,4 @@ webstore/test-results/
 playwright-report/
 brag-output/
 webstore/
+.env

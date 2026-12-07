@@ -218,6 +218,18 @@ export function defaultUnifiedModelId(provider: ProviderId): string {
   return (preferred ?? list[0] ?? PROVIDERS[provider].visionModels[0]!).id;
 }
 
+// Model for the second-pass safety review: the provider's small default if
+// this key can use it; otherwise a small model the key does list; otherwise the
+// model the parent chose. (A key restricted to a few models must never leave a
+// young child with every answer withheld because the review model is refused.)
+const SMALL = /haiku|nano|mini|flash/;
+export function safetyModelFor(provider: ProviderId, textModel: string): string {
+  const preferred = PROVIDERS[provider].safetyModelId;
+  const l = live.get(provider);
+  if (!l || l.some((m) => m.id === preferred)) return preferred;
+  return l.find((m) => SMALL.test(m.id))?.id ?? textModel;
+}
+
 // Coerce a possibly text-only saved model to a valid unified (dual-capable) one.
 // With a live list, anything outside it goes. Without one (cache expired or not
 // loaded yet), only replace ids known to be unusable — a model picked from an

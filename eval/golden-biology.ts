@@ -1,0 +1,28 @@
+import { build } from './golden-types';
+
+export const GOLDEN_BIOLOGY = build('biology', 'bio', [
+  ['direct', 'What is photosynthesis?', [1]],
+  ['direct', 'What are the raw materials of photosynthesis?', [1]],
+  ['paraphrase', 'Which organisms make their own food rather than eating others?', [1]],
+  ['kid', 'how do plants eat', [1]],
+  ['direct', 'What are chloroplasts?', [2]],
+  ['direct', 'What are stomata?', [2]],
+  ['paraphrase', 'Why do leaves look green?', [2]],
+  ['kid', 'what is inside a leaf', [2]],
+  ['direct', 'What happens in the light-dependent reactions?', [3]],
+  ['direct', 'What is the Calvin cycle?', [3]],
+  ['paraphrase', 'Where does the oxygen released by a plant come from?', [3]],
+  ['kid', 'what does a plant do with sunlight', [3]],
+  ['direct', 'How do you test a leaf for starch?', [4]],
+  ['direct', 'What is translocation?', [4]],
+  ['paraphrase', 'Why is storing sugar as starch useful for a cell?', [4]],
+  ['kid', 'why do potatoes have starch', [4]],
+  ['direct', 'What do the letters N, P and K on fertiliser stand for?', [5]],
+  ['direct', 'What is chlorosis?', [5]],
+  ['paraphrase', 'How do bean plants get usable nitrogen from the air?', [5]],
+  ['kid', 'why does a Venus flytrap eat bugs', [5]],
+  ['direct', 'What is a limiting factor?', [6]],
+  ['paraphrase', 'What happens to enzymes when it gets too hot?', [6]],
+  ['paraphrase', 'How can you measure how fast a water plant is photosynthesising?', [6]],
+  ['kid', 'why do gardeners use greenhouses', [6]],
+]);

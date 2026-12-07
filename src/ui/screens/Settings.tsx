@@ -8,7 +8,7 @@ import { Brand } from '@/ui/components/Brand';
 import { ChromeAiSetup } from '@/ui/components/ChromeAiSetup';
 import { useLiveModels } from '@/ui/hooks/useLiveModels';
 import { PinGate } from '@/ui/components/PinGate';
-import { effectiveTutorMode, type TutorMode } from '@/types/settings';
+import { effectiveKidMode, effectiveTutorMode, type TutorMode } from '@/types/settings';
 import { hashPin } from '@/lib/util/pin';
 import { clearPinLock } from '@/lib/util/pin-lock';
 import { LEARNER_NOTE_MAX } from '@/lib/profile/store';
@@ -135,23 +135,40 @@ export function Settings(): JSX.Element {
         </div>
       </Row>
 
+      <Row label="Appearance" hint="Dark is easier on the eyes for evening homework. “Automatic” follows this computer.">
+        <div className="flex gap-1.5">
+          {(['system', 'light', 'dark'] as const).map((t) => (
+            <button key={t} className={(draft.theme ?? 'system') === t ? 'curio-pill curio-pill-on' : 'curio-pill'} onClick={() => update({ theme: t })}>
+              {t === 'system' ? 'Automatic' : t === 'light' ? 'Light' : 'Dark'}
+            </button>
+          ))}
+        </div>
+      </Row>
+
+      <Row label="Young-child mode" hint="Reads every answer aloud, keeps answers short, uses bigger text and puts the guided lesson first. On by default for ages 8 and under. Turn on voice input too so your child can talk instead of type.">
+        <label className="flex items-center gap-2 text-sm cursor-pointer">
+          <input type="checkbox" className="accent-sage" checked={effectiveKidMode(draft)} onChange={(e) => update({ kidMode: e.target.checked })} />
+          On
+        </label>
+      </Row>
+
       <Row label="Voice input" hint="Speak questions instead of typing. Chrome sends the voice recording to Google to turn it into text.">
         <label className="flex items-center gap-2 text-sm cursor-pointer">
-          <input type="checkbox" className="accent-[#5DCAA5]" checked={draft.voiceInput ?? false} onChange={(e) => update({ voiceInput: e.target.checked })} />
+          <input type="checkbox" className="accent-sage" checked={draft.voiceInput ?? false} onChange={(e) => update({ voiceInput: e.target.checked })} />
           Allow
         </label>
       </Row>
 
       <Row label="Web search" hint="When a question isn't in the chapter, search the web through your AI provider. Answers are labelled and list their sources. Each search adds a small provider fee.">
         <label className="flex items-center gap-2 text-sm cursor-pointer">
-          <input type="checkbox" className="accent-[#5DCAA5]" disabled={onDevice} checked={!onDevice && (draft.webSearch ?? false)} onChange={(e) => update({ webSearch: e.target.checked })} />
+          <input type="checkbox" className="accent-sage" disabled={onDevice} checked={!onDevice && (draft.webSearch ?? false)} onChange={(e) => update({ webSearch: e.target.checked })} />
           Allow
         </label>
       </Row>
 
       <Row label="Remember across chapters" hint="Lets the tutor know which ideas from earlier chapters were hard or already mastered. Built on this device from saved progress; the text below is exactly what the tutor is told.">
         <label className="flex items-center gap-2 text-sm cursor-pointer">
-          <input type="checkbox" className="accent-[#5DCAA5]" checked={draft.crossChapterMemory !== false} onChange={(e) => update({ crossChapterMemory: e.target.checked })} />
+          <input type="checkbox" className="accent-sage" checked={draft.crossChapterMemory !== false} onChange={(e) => update({ crossChapterMemory: e.target.checked })} />
           Allow
         </label>
       </Row>
@@ -219,16 +236,16 @@ export function Settings(): JSX.Element {
         </Row>
       )}
       {!onDevice && live.note && (
-        <p role="status" className={`text-xs mt-1 text-right ${live.note.ok ? 'text-[#0F6E56]' : 'text-amber-ink'}`}>{live.note.message}</p>
+        <p role="status" className={`text-xs mt-1 text-right ${live.note.ok ? 'text-sage-deep' : 'text-amber-ink'}`}>{live.note.message}</p>
       )}
 
       {needsConsent && (
         <label className="flex items-start gap-2.5 mt-4 text-xs text-ink-2 leading-relaxed cursor-pointer">
-          <input type="checkbox" className="mt-0.5 accent-[#5DCAA5]" checked={reConsented} onChange={(e) => setReConsented(e.target.checked)} />
+          <input type="checkbox" className="mt-0.5 accent-sage" checked={reConsented} onChange={(e) => setReConsented(e.target.checked)} />
           <span>
             I consent to <b>{providerLabel}</b> processing my child's chapter and questions. I've reviewed their{' '}
-            <a className="text-[#0F6E56] underline" href={spec.tosUrl} target="_blank" rel="noreferrer">terms</a> and{' '}
-            <a className="text-[#0F6E56] underline" href={spec.privacyUrl} target="_blank" rel="noreferrer">privacy policy</a>.
+            <a className="text-sage-deep underline" href={spec.tosUrl} target="_blank" rel="noreferrer">terms</a> and{' '}
+            <a className="text-sage-deep underline" href={spec.privacyUrl} target="_blank" rel="noreferrer">privacy policy</a>.
           </span>
         </label>
       )}

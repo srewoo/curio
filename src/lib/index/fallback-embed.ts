@@ -25,11 +25,14 @@ function bump(v: Float32Array, i: number, by: number): void {
 
 export function lexicalEmbed(text: string): Float32Array {
   const v = new Float32Array(DIM);
-  const tokens = text.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+  // Unicode-aware: letters, digits and combining marks (Indic vowel signs and
+  // viramas are marks, so Devanagari/Tamil words stay whole).
+  const tokens = text.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}\p{M}]+/gu) ?? [];
   for (const t of tokens) {
     bump(v, bucket(t), 1);
     // Char trigrams give partial-match signal (plural/typo tolerance).
-    for (let i = 0; i + 3 <= t.length; i++) bump(v, bucket(t.slice(i, i + 3)), 0.5);
+    const chars = [...t]; // code points, not UTF-16 units
+    for (let i = 0; i + 3 <= chars.length; i++) bump(v, bucket(chars.slice(i, i + 3).join('')), 0.5);
   }
   // Sublinear term scaling, then L2-normalize.
   let norm = 0;

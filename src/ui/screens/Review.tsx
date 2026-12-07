@@ -71,7 +71,7 @@ export function Review(): JSX.Element {
             <div className="text-xs text-ink-3 mt-4">Think of your answer, then tap to check.</div>
           </div>
           <div className="curio-card curio-card-face curio-card-back p-6 flex flex-col justify-center bg-sage-tint overflow-y-auto">
-            <div className="text-[11px] text-[#0F6E56] uppercase tracking-wide mb-2">Answer</div>
+            <div className="text-[11px] text-sage-deep uppercase tracking-wide mb-2">Answer</div>
             <div className="text-base leading-relaxed"><Rendered text={card.concept.back} /></div>
           </div>
         </div>

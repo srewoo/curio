@@ -12,6 +12,7 @@ import { Dashboard } from '@/ui/screens/Dashboard';
 import { Review } from '@/ui/screens/Review';
 import { Study } from '@/ui/screens/Study';
 import { ErrorBoundary } from '@/ui/components/ErrorBoundary';
+import { BadgeToast } from '@/ui/components/BadgeToast';
 import { useEffect } from 'react';
 import { HOME, showsNav } from '@/lib/nav/history';
 
@@ -54,6 +55,7 @@ function Router(): JSX.Element {
       {screen === 'dashboard' && <Dashboard />}
       {screen === 'review' && <Review />}
       {screen === 'study' && <Study />}
+      <BadgeToast />
     </Shell>
   );
 }

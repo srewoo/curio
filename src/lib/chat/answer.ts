@@ -13,6 +13,7 @@ import { callBroker, streamChatText } from '@/lib/llm/client';
 import { keepValidCitations } from '@/lib/rag/citations';
 import type { ChatRequest, WebSource } from '@/types/messages';
 import { hasArithmeticError } from '@/lib/math/verify';
+import { advanceHint, CLOSED, hintInstruction, hintOnly, lastHint, revealsSolution, settleHint, type HintMeta } from '@/lib/tutor/hint-gate';
 
 // One full grounded tutor turn (TRD §9). Encapsulates topic filter →
 // retrieval + groundedness gate → grounded answer → second-pass safety →
@@ -27,11 +28,12 @@ const UNSAFE_REDIRECT = "Let's keep exploring your chapter. What part would you 
 const PROBLEM_QUERY =
   /[0-9]\s*[-+×xX*/=^]|[-+×xX*/=^]\s*[0-9]|\\[a-z]+|\$|\b(solve|calculate|compute|evaluate|simplify|factor|expand|derivative|integral|equation|equations|balance|convert|prove|work out|step by step)\b/i;
 
+// `hint` = hint-first state after this reply (hint mode only; see hint-gate.ts).
 export type AnswerResult =
-  | { readonly kind: 'answer'; readonly text: string; readonly followUps: string[]; readonly retrieved: RetrievedChunk[]; readonly usage: LlmUsage; readonly arithmeticFlag: boolean }
+  | { readonly kind: 'answer'; readonly text: string; readonly followUps: string[]; readonly retrieved: RetrievedChunk[]; readonly usage: LlmUsage; readonly arithmeticFlag: boolean; readonly hint?: HintMeta }
   // usage is set when a draft was generated and then withheld by the safety review.
-  | { readonly kind: 'refusal'; readonly text: string; readonly retrieved: RetrievedChunk[]; readonly usage?: LlmUsage }
-  | { readonly kind: 'web'; readonly text: string; readonly sources: readonly WebSource[]; readonly usage: LlmUsage; readonly searchEntryHtml?: string }
+  | { readonly kind: 'refusal'; readonly text: string; readonly retrieved: RetrievedChunk[]; readonly usage?: LlmUsage; readonly hint?: HintMeta }
+  | { readonly kind: 'web'; readonly text: string; readonly sources: readonly WebSource[]; readonly usage: LlmUsage; readonly searchEntryHtml?: string; readonly hint?: HintMeta }
   | { readonly kind: 'error'; readonly error: BrokerError };
 
 export interface AnswerOptions {
@@ -40,6 +42,7 @@ export interface AnswerOptions {
   // a young child must never see a draft before it has been reviewed.
   readonly onText?: (soFar: string) => void;
   readonly chapterTitle?: string;
+  readonly maxTokens?: number; // shorter replies for young children (kid mode)
 }
 
 export async function produceAnswer(
@@ -49,39 +52,57 @@ export async function produceAnswer(
   userText: string,
   opts: AnswerOptions = {},
 ): Promise<AnswerResult> {
+  // Hint-first gate (hint mode only): state before → after this message.
+  const hintMode = opts.tutor?.mode === 'hints';
+  const before = hintMode ? lastHint(history) : CLOSED;
+  const hint = hintMode ? advanceHint(before, userText) : undefined;
+  const locked = hint !== undefined && hint.problemOpen && !hint.revealAllowed;
+
   const topic = checkTopic(userText, settings.language);
-  if (!topic.allowed) return { kind: 'refusal', text: topic.redirect!, retrieved: [] };
+  if (!topic.allowed) return { kind: 'refusal', text: topic.redirect!, retrieved: [], hint: hintMode ? before : undefined };
 
   const { chunks, grounded } = await retrieve(store, userText);
-  // Explanatory questions must be grounded; problem-solving requests are allowed
-  // through (answered via the chapter's methods) even if retrieval is weak.
-  if (!grounded && !PROBLEM_QUERY.test(userText)) {
+  // Explanatory questions must be grounded; problem-solving requests — and a
+  // child's attempt at an open problem ("is it 12?") — are allowed through
+  // (answered via the chapter's methods) even if retrieval is weak.
+  if (!grounded && !PROBLEM_QUERY.test(userText) && !hint?.problemOpen) {
     if (settings.webSearch) {
       const web = await answerFromWeb(settings, userText, opts.chapterTitle ?? 'their chapter');
-      if (web) return web;
+      if (web) return { ...web, hint: hintMode ? before : undefined } as AnswerResult;
     }
-    return { kind: 'refusal', text: NOT_IN_CHAPTER, retrieved: chunks };
+    return { kind: 'refusal', text: NOT_IN_CHAPTER, retrieved: chunks, hint: hintMode ? before : undefined };
   }
 
+  const tutorOpts = { ...opts.tutor, hintNote: hint ? hintInstruction(hint) : undefined };
   const req: ChatRequest = {
     kind: 'chat',
     provider: settings.provider,
     model: settings.textModel,
-    system: buildTutorSystemPrompt(settings.ageBand, settings.language, opts.tutor),
+    system: buildTutorSystemPrompt(settings.ageBand, settings.language, tutorOpts),
     messages: buildChatMessages(history, chunks, userText),
-    maxTokens: 900,
+    maxTokens: opts.maxTokens ?? 900,
     temperature: 0.3,
   };
   const reviewed = needsSecondPass(settings.ageBand);
-  const res = opts.onText && !reviewed ? await streamChatText(req, opts.onText) : await callBroker(req);
+  // A locked problem isn't streamed: a draft that gives the answer away must be
+  // caught before the child sees it.
+  const res = opts.onText && !reviewed && !locked ? await streamChatText(req, opts.onText) : await callBroker(req);
   if (!res.ok) return { kind: 'error', error: res.error };
 
-  let text = keepValidCitations(res.text, new Set(chunks.map((c) => c.chunk.page)));
+  let draft = res.text;
+  if (locked && revealsSolution(draft)) {
+    const redo = await callBroker({
+      ...req,
+      system: `${req.system}\n\nYOUR PREVIOUS DRAFT GAVE THE ANSWER AWAY. Rewrite it: restate the problem, give ONE hint for the next step, ask ONE question. No final answer.`,
+    });
+    draft = redo.ok && !revealsSolution(redo.text) ? redo.text : hintOnly(draft);
+  }
+  let text = keepValidCitations(draft, new Set(chunks.map((c) => c.chunk.page)));
   if (reviewed) {
-    const verdict = await reviewDraft(settings.provider, text);
+    const verdict = await reviewDraft(settings.provider, text, settings.textModel);
     // Fail closed: an unreviewed draft is never shown to a young child.
     if (verdict !== 'safe') {
-      return { kind: 'refusal', text: verdict === 'unsafe' ? UNSAFE_REDIRECT : REVIEW_UNAVAILABLE_REPLY, retrieved: chunks, usage: res.usage };
+      return { kind: 'refusal', text: verdict === 'unsafe' ? UNSAFE_REDIRECT : REVIEW_UNAVAILABLE_REPLY, retrieved: chunks, usage: res.usage, hint: hintMode ? before : undefined };
     }
   }
 
@@ -90,7 +111,7 @@ export async function produceAnswer(
   // still LLM prose, not a symbolic solver). We never rewrite the text — only
   // flag it, since an automatic "fix" could itself be wrong.
   const arithmeticFlag = hasArithmeticError(text);
-  return { kind: 'answer', text, followUps, retrieved: chunks, usage: res.usage, arithmeticFlag };
+  return { kind: 'answer', text, followUps, retrieved: chunks, usage: res.usage, arithmeticFlag, hint: hint ? settleHint(hint) : undefined };
 }
 
 // Parent-enabled web fallback. Any failure (search disabled for the key, model
@@ -106,6 +127,6 @@ async function answerFromWeb(settings: Settings, question: string, chapterTitle:
     maxTokens: 700,
   });
   if (!res.ok || !res.text) return null;
-  if (needsSecondPass(settings.ageBand) && (await reviewDraft(settings.provider, res.text)) !== 'safe') return null;
+  if (needsSecondPass(settings.ageBand) && (await reviewDraft(settings.provider, res.text, settings.textModel)) !== 'safe') return null;
   return { kind: 'web', text: res.text, sources: res.sources ?? [], usage: res.usage, searchEntryHtml: res.searchEntryHtml };
 }

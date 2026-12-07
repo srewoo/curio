@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useCurio } from '@/state/store';
+import { AchievementsCard } from '@/ui/components/AchievementsCard';
 import { Icon } from '@/ui/components/Icon';
 import type { ChapterProgress } from '@/types/progress';
 import { LearningPanel } from '@/ui/components/LearningPanel';
@@ -123,6 +124,8 @@ export function Dashboard(): JSX.Element {
           </button>
         </div>
       </div>
+
+      <AchievementsCard />
 
       {/* Aggregate Stats Cards */}
       <div className="grid grid-cols-3 gap-2.5 mb-5">

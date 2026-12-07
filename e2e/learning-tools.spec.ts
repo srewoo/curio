@@ -1,6 +1,6 @@
 import type { Route } from '@playwright/test';
 import { expect, test, uploadFile } from './fixtures';
-import { mockAnthropic, STORYBOARD, TRANSLATION, TUTOR_ANSWER } from './mock-provider';
+import { LESSON_TEXT, mockAnthropic, STORYBOARD, TRANSLATION, TUTOR_ANSWER } from './mock-provider';
 
 const CHAPTER = [
   'The Water Cycle',
@@ -16,11 +16,75 @@ async function openChapter(page: import('@playwright/test').Page): Promise<void>
 test('study: learning path shows goals in order and recommends the first step', async ({ curio: page }) => {
   await openChapter(page);
   await page.getByRole('button', { name: 'Learn', exact: true }).click();
+  await page.getByRole('tab', { name: 'My path' }).click();
   await expect(page.getByText('I can explain how the sun makes water evaporate')).toBeVisible();
   await expect(page.getByText('Builds on: Evaporation')).toBeVisible();
   await expect(page.getByText('Next on your path.')).toBeVisible();
   await page.getByRole('button', { name: 'Learn it' }).click();
   await expect(page.getByText(TUTOR_ANSWER.split(' [p.')[0]!)).toBeVisible();
+});
+
+test('study: guided lesson teaches, checks, re-teaches a miss, and awards stars', async ({ curio: page }) => {
+  await openChapter(page);
+  await page.getByRole('button', { name: 'Learn', exact: true }).click();
+  await expect(page.getByRole('tab', { name: 'Lesson' })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('button', { name: 'Start the lesson' }).click();
+  await expect(page.getByText(LESSON_TEXT.split(' [p.')[0]!)).toBeVisible();
+  await expect(page.getByText('Idea 1 of 2')).toBeVisible();
+
+  await page.getByRole('button', { name: "I'm ready for a question" }).click();
+  await page.getByRole('button', { name: 'The moon' }).click(); // miss → re-teach
+  await page.getByRole('button', { name: 'Explain it another way' }).click();
+  await expect(page.getByText('Idea 1 of 2 · another way')).toBeVisible();
+  await page.getByRole('button', { name: "I'm ready for a question" }).click();
+  await page.getByRole('button', { name: 'The sun’s heat' }).click();
+  await page.getByRole('button', { name: 'Next idea' }).click();
+
+  await expect(page.getByText('Idea 2 of 2')).toBeVisible();
+  await page.getByRole('button', { name: "I'm ready for a question" }).click();
+  await page.getByRole('button', { name: 'The sun’s heat' }).click();
+  await page.getByRole('button', { name: 'Finish' }).click();
+  await expect(page.getByText('Lesson finished!')).toBeVisible();
+  await expect(page.getByText('You got 2 of 2 ideas.', { exact: false })).toBeVisible();
+  await expect(page.getByLabel('3 stars').first()).toBeVisible(); // 1 (after re-teach) + 2 (first time)
+});
+
+test('chat: hint-first keeps the full answer locked until the child has a go', async ({ curio: page }) => {
+  await openChapter(page);
+  const ask = async (t: string): Promise<void> => {
+    await page.getByPlaceholder('Ask about the chapter…').fill(t);
+    await page.keyboard.press('Enter');
+  };
+  await ask('Solve 2x + 3 = 11');
+  await expect(page.getByText('Your tries: 0 of 2')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Full answer unlocks after one try' })).toBeDisabled();
+  await ask('is it x = 5?');
+  await expect(page.getByText('Your tries: 1 of 2')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Show me the full answer' })).toBeEnabled();
+});
+
+test('study: a teacher pack exports from one chapter and imports as a practice quiz', async ({ curio: page }) => {
+  await openChapter(page);
+  await page.getByRole('button', { name: 'Test me' }).click();
+  await page.getByRole('button', { name: 'Quiz anyway' }).click();
+  await page.getByText('Heat').first().click();
+  await page.getByText('Heat').nth(1).click();
+  await page.getByRole('button', { name: 'See my score' }).click();
+  await page.getByRole('button', { name: 'Back to chat' }).last().click();
+  await page.getByRole('button', { name: 'Learn', exact: true }).click();
+  await page.getByRole('tab', { name: 'Questions' }).click();
+
+  await page.getByPlaceholder(/Optional message for students/).fill('Finish by Friday');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save teacher pack' }).click()]);
+  expect(download.suggestedFilename()).toBe('water-cycle.curio-pack.json');
+  const fs = await import('node:fs/promises');
+  const packJson = await fs.readFile((await download.path())!, 'utf8');
+  expect(JSON.parse(packJson)).toMatchObject({ format: 'curio-teacher-pack', note: 'Finish by Friday' });
+
+  await page.getByLabel('Open a teacher pack').setInputFiles({ name: 'pack.json', mimeType: 'application/json', buffer: Buffer.from(packJson) });
+  await expect(page.getByText('From your teacher: Finish by Friday')).toBeVisible();
+  await page.getByRole('button', { name: "Start the teacher's questions" }).click();
+  await expect(page.getByText('What makes water evaporate?')).toBeVisible();
 });
 
 test('study: reader rebuilds pages, translates side by side, and looks up a word', async ({ curio: page }) => {

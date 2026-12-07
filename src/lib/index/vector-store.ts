@@ -1,4 +1,5 @@
 import type { Chunk, RetrievedChunk } from '@/types/session';
+import type { EmbedderId } from './embedder-choice';
 
 // In-memory vector store with brute-force cosine top-k (TRD D5). At ≤~200
 // chunks this is sub-millisecond, so no ANN index is warranted. Embeddings are
@@ -22,7 +23,10 @@ function dot(a: Float32Array, b: Float32Array): number {
 }
 
 export class VectorStore {
-  private readonly chunks: Chunk[] = [];
+  private chunks: Chunk[] = [];
+
+  // The embedding space of every chunk here; queries must use the same one.
+  constructor(public embedder: EmbedderId = 'bge-small-en') {}
 
   get size(): number {
     return this.chunks.length;
@@ -32,6 +36,14 @@ export class VectorStore {
     for (const c of chunks) {
       this.chunks.push({ ...c, embedding: normalize(c.embedding) });
     }
+  }
+
+  // Move the whole index to another embedding space (e.g. the neural model
+  // can't load on this device any more). `vectors` is in chunk order.
+  reembed(embedder: EmbedderId, vectors: readonly Float32Array[]): void {
+    if (vectors.length !== this.chunks.length) throw new Error('reembed: vector count mismatch');
+    this.chunks = this.chunks.map((c, i) => ({ ...c, embedding: normalize(vectors[i]!) }));
+    this.embedder = embedder;
   }
 
   // Every chunk in insertion (reading) order — used to rebuild pages for the reader.

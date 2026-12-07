@@ -44,3 +44,10 @@ test('text PDF with bookmarks → chapter picker → chapter opens from the text
   await expect(page.getByText('Chapter 2: Rocks · science')).toBeVisible();
   expect(visionCalls).toBe(0);
 });
+
+test('a text PDF book can be learnt whole, across every chapter', async ({ curio: page }) => {
+  await uploadFile(page, 'science.pdf', 'application/pdf', makePdf());
+  await expect(page.getByText('Which chapter do you want to learn?')).toBeVisible();
+  await page.getByRole('button', { name: /Learn the whole book/ }).click();
+  await expect(page.getByText('science (whole book)')).toBeVisible();
+});

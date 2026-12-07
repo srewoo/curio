@@ -1,5 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { DEFAULT_SETTINGS, type Settings } from '@/types/settings';
+import { DEFAULT_SETTINGS, effectiveKidMode, type Settings } from '@/types/settings';
+import { starsFor, type Rewards } from '@/lib/rewards/rewards';
+import { useRewards } from './rewards';
+import type { CounterName } from '@/lib/rewards/rewards';
+import type { BadgeDef } from '@/lib/rewards/badges';
+import { isMastered } from '@/lib/mastery/mastery';
 import type { AssessmentAnswer, AssessmentQuestion, AssessmentResult, ChapterSummary, ChatTurn, Puzzle } from '@/types/session';
 import { generateAssessment, DEFAULT_SPEC } from '@/lib/assessment/generate';
 import { conceptResultsOf, gradeAssessment } from '@/lib/assessment/grade';
@@ -14,14 +19,20 @@ import { useNavigation } from './navigation';
 import { VectorStore } from '@/lib/index/vector-store';
 import type { IngestProgress } from '@/lib/ingest/pipeline';
 import type { ChapterSpan } from '@/lib/ingest/chapters';
-import { generateSummary, retrieve } from '@/lib/rag/retriever';
+import { generateSummary, reindex, retrieve } from '@/lib/rag/retriever';
+import { pickEmbedder } from '@/lib/index/embedder-choice';
+import { normalizeKey, type RestoredSession } from '@/lib/storage/session-store';
+import { deleteGoal } from '@/lib/pacing/store';
+import type { TeacherPack } from '@/lib/classroom/pack';
+import { deleteFigures, loadFigures, saveFigures, type FigureMap } from '@/lib/figures/store';
 import { produceAnswer } from '@/lib/chat/answer';
 import { generatePuzzle } from '@/lib/puzzle/generate';
 import { SessionBudget } from '@/lib/cost/budget';
 import { useLearning } from './learning';
 import { useIngest, type ChapterChoices, type ReadyChapter } from './ingest';
 import type { CapturableTab } from '@/lib/ingest/web-capture';
-import type { Concept } from '@/types/mastery';
+import type { Concept, ConceptResult } from '@/types/mastery';
+import type { TutorPromptOptions } from '@/lib/safety/system-prompt';
 import type { Chunk } from '@/types/session';
 import { checkTopic } from '@/lib/safety/topic-filter';
 import { needsSecondPass, reviewDraft, REVIEW_UNAVAILABLE_REPLY } from '@/lib/safety/second-pass';
@@ -88,6 +99,7 @@ interface CurioContextValue {
   readonly startReview: (scope: string | null) => void;
   readonly endReview: () => Promise<void>;
   readonly sourcesFor: (turn: ChatTurn, page: number) => Chunk[];
+  readonly figureFor: (page: number) => string | undefined; // page picture (data URL)
   readonly assessmentKind: 'quiz' | 'placement';
   readonly canPlace: boolean; // new chapter: offer the opening placement check
   readonly startPlacement: () => Promise<void>;
@@ -97,7 +109,16 @@ interface CurioContextValue {
   readonly mastery: ChapterMastery | null;
   readonly vectorStore: () => VectorStore | null;
   readonly openStudy: () => void;
-  readonly startCustomQuiz: (questions: AssessmentQuestion[], source: BankSource) => void;
+  readonly startCustomQuiz: (questions: AssessmentQuestion[], source: BankSource, pack?: TeacherPack) => void;
+  readonly quizPack: TeacherPack | null; // the teacher pack behind the current quiz, if any
+  readonly recordConcepts: (results: readonly ConceptResult[]) => Promise<void>; // lesson / practice results → mastery
+  readonly tutorOptions: () => TutorPromptOptions;
+  readonly rewards: Rewards;
+  readonly earnStars: (stars: number) => void;
+  readonly countEvent: (counter: CounterName) => void;
+  readonly justEarned: readonly BadgeDef[]; // badges to celebrate (toast)
+  readonly dismissBadges: () => void;
+  readonly kidMode: boolean;
   readonly memoryText: string; // cross-chapter journal the tutor is given ('' when off/empty)
   // Back / Home from any screen (src/state/navigation.ts)
   readonly canGoBack: boolean;
@@ -127,6 +148,16 @@ export function CurioProvider({ children }: { children: ReactNode }): JSX.Elemen
   const [streamingText, setStreamingText] = useState<string | null>(null);
   const [reviewScope, setReviewScope] = useState<string | null>(null);
   const [assessmentKind, setAssessmentKind] = useState<'quiz' | 'placement'>('quiz');
+  const [figures, setFigures] = useState<FigureMap>(new Map());
+  const [quizPack, setQuizPack] = useState<TeacherPack | null>(null);
+  const { rewards, earnStars, countEvent, chapterMastered, justEarned, dismissBadges } = useRewards();
+  const kidMode = effectiveKidMode(settings);
+  // Colour theme → <html data-theme> (CSS in globals.css; absent = follow system).
+  useEffect(() => {
+    const root = document.documentElement;
+    if (settings.theme === 'light' || settings.theme === 'dark') root.dataset.theme = settings.theme;
+    else delete root.dataset.theme;
+  }, [settings.theme]);
   const learning = useLearning(settings);
 
   const storeRef = useRef<VectorStore | null>(null);
@@ -139,9 +170,14 @@ export function CurioProvider({ children }: { children: ReactNode }): JSX.Elemen
   // A chapter is indexed (upload, picked book chapter, or web page): build the
   // summary, reload retention progress, persist, and open chat.
   const onChapterReady = useCallback(
-    async ({ title, store, bookKey }: ReadyChapter) => {
+    async ({ title, store, bookKey, figures: pictures }: ReadyChapter) => {
       storeRef.current = store;
       bookKeyRef.current = bookKey;
+      const pics = pictures ?? new Map<number, string>();
+      setFigures(pics);
+      // A re-opened book chapter has no files at hand: keep pictures saved earlier.
+      if (pictures) void saveFigures(normalizeKey(title), pictures);
+      else void loadFigures(normalizeKey(title)).then(setFigures);
       const seed = await retrieve(store, title);
       const generatedSummary = await generateSummary(settings.provider, settings.textModel, title, seed.chunks);
       setSummary(generatedSummary);
@@ -158,6 +194,12 @@ export function CurioProvider({ children }: { children: ReactNode }): JSX.Elemen
     },
     [settings.provider, settings.textModel, learning.openChapter],
   );
+
+  // Every idea in the open chapter mastered → chapter badge + certificate.
+  useEffect(() => {
+    const m = learning.mastery;
+    if (m && m.concepts.length > 0 && m.concepts.every((c) => isMastered(m.states[c.id]))) chapterMastered(m.key, m.title);
+  }, [learning.mastery, chapterMastered]);
 
   const ingest = useIngest({ settings, goTo: setScreen, setBanner, onReady: onChapterReady });
 
@@ -191,6 +233,8 @@ export function CurioProvider({ children }: { children: ReactNode }): JSX.Elemen
       } else {
         const restored = await loadActiveSession();
         if (restored) {
+          await readyRestored(restored, activeSettings.language);
+          void loadFigures(restored.key).then(setFigures);
           storeRef.current = restored.store;
           setSummary(restored.summary);
           setHistory(restored.history as ChatTurn[]);
@@ -230,6 +274,8 @@ export function CurioProvider({ children }: { children: ReactNode }): JSX.Elemen
   const closeSettings = useCallback(() => setScreen(prevScreenRef.current), []);
 
   const clearChapter = useCallback(() => {
+    if (summary) void deleteFigures(normalizeKey(summary.title));
+    setFigures(new Map());
     storeRef.current = null;
     setSummary(null);
     setHistory([]);
@@ -245,7 +291,7 @@ export function CurioProvider({ children }: { children: ReactNode }): JSX.Elemen
     learning.closeChapter();
     void clearActiveSession();
     setScreen('upload');
-  }, [settings.sessionBudgetUsd, learning.closeChapter, ingest.resetIngest]);
+  }, [settings.sessionBudgetUsd, learning.closeChapter, ingest.resetIngest, summary]);
 
   const addWeakTopic = (label: string): void => {
     const next = [label, ...weakTopicsRef.current.filter((t) => t !== label)].slice(0, 8);
@@ -256,8 +302,9 @@ export function CurioProvider({ children }: { children: ReactNode }): JSX.Elemen
     (correct: boolean) => {
       if (!correct && puzzle && puzzle.kind !== 'fill-blank') addWeakTopic(topicLabel(puzzle.question));
       if (puzzle?.conceptId) void learning.record([{ conceptId: puzzle.conceptId, score: correct ? 1 : 0 }]);
+      if (correct) earnStars(1);
     },
-    [puzzle, learning.record],
+    [puzzle, learning.record, earnStars],
   );
 
   const startAssessment = useCallback(async () => {
@@ -265,6 +312,7 @@ export function CurioProvider({ children }: { children: ReactNode }): JSX.Elemen
     if (!store) return;
     setAssessmentKind('quiz');
     quizSourceRef.current = 'quiz';
+    setQuizPack(null);
     setAssessmentQuestions(null);
     setAssessmentResult(null);
     setAssessmentBusy(true);
@@ -295,6 +343,9 @@ export function CurioProvider({ children }: { children: ReactNode }): JSX.Elemen
           await learning.record(conceptResultsOf(result.items));
           return;
         }
+        // Up to 5 stars for a quiz, by score.
+        earnStars(starsFor(result.overallScore / 100, 5));
+        if (result.overallScore >= 100) countEvent('perfectQuizzes');
         // Retention loop: fold missed questions into weak topics and persist the
         // attempt (score + topics only — no chapter content) for next time.
         for (const item of result.items) if (item.score < 0.5) addWeakTopic(topicLabel(item.question.question));
@@ -308,13 +359,14 @@ export function CurioProvider({ children }: { children: ReactNode }): JSX.Elemen
         setAssessmentBusy(false);
       }
     },
-    [settings.provider, settings.textModel, assessmentQuestions, summary, learning.record, learning.mastery, assessmentKind],
+    [settings.provider, settings.textModel, assessmentQuestions, summary, learning.record, learning.mastery, assessmentKind, earnStars, countEvent],
   );
 
   const startPlacement = useCallback(async () => {
     const store = storeRef.current;
     if (!store || learning.concepts.length === 0) return;
     setAssessmentKind('placement');
+    setQuizPack(null);
     setAssessmentQuestions(null);
     setAssessmentResult(null);
     setAssessmentBusy(true);
@@ -351,14 +403,16 @@ export function CurioProvider({ children }: { children: ReactNode }): JSX.Elemen
         return { id: nextId(), role: 'tutor', text: topic.redirect!, groundedChunkIds: [] };
       }
       const turn = await learning.answerExplain(store, text);
+      if (turn.explainScore !== undefined) earnStars(starsFor(turn.explainScore, 2));
+      if ((turn.explainScore ?? 0) >= 1) countEvent('perfectExplains');
       if (needsSecondPass(settings.ageBand)) {
-        const verdict = await reviewDraft(settings.provider, turn.text);
+        const verdict = await reviewDraft(settings.provider, turn.text, settings.textModel);
         if (verdict === 'unsafe') return { ...turn, text: "Nice try! Let's look at that part of the chapter together." };
         if (verdict === 'unavailable') return { ...turn, text: REVIEW_UNAVAILABLE_REPLY };
       }
       return turn;
     },
-    [learning.answerExplain, learning.cancelExplain, settings.ageBand, settings.provider, settings.language],
+    [learning.answerExplain, learning.cancelExplain, settings.ageBand, settings.provider, settings.textModel, settings.language, earnStars, countEvent],
   );
 
   const ask = useCallback(
@@ -379,9 +433,10 @@ export function CurioProvider({ children }: { children: ReactNode }): JSX.Elemen
           tutorTurn = await answerExplanation(store, text);
         } else {
           const result = await produceAnswer(settings, store, [...history, userTurn], text, {
-            tutor: learning.tutorOptions(),
+            tutor: { ...learning.tutorOptions(), kid: kidMode },
             onText: setStreamingText,
             chapterTitle: summary?.title,
+            maxTokens: kidMode ? 500 : undefined,
           });
           if (result.kind === 'error') {
             setBanner(bannerFor(result.error.code));
@@ -398,6 +453,7 @@ export function CurioProvider({ children }: { children: ReactNode }): JSX.Elemen
             arithmeticFlag: result.kind === 'answer' ? result.arithmeticFlag : false,
             webSources: result.kind === 'web' ? result.sources : undefined,
             searchEntryHtml: result.kind === 'web' ? result.searchEntryHtml : undefined,
+            hint: result.hint,
           };
         }
         const nextHistory = [...history, userTurn, tutorTurn];
@@ -416,7 +472,7 @@ export function CurioProvider({ children }: { children: ReactNode }): JSX.Elemen
         setThinking(false);
       }
     },
-    [settings, history, turnCount, thinking, maybePuzzle, summary, learning.explainTarget, learning.tutorOptions, answerExplanation],
+    [settings, history, turnCount, thinking, maybePuzzle, summary, learning.explainTarget, learning.tutorOptions, answerExplanation, kidMode],
   );
 
   const startExplain = useCallback(() => {
@@ -443,6 +499,8 @@ export function CurioProvider({ children }: { children: ReactNode }): JSX.Elemen
     [],
   );
 
+  const figureFor = useCallback((page: number): string | undefined => figures.get(page), [figures]);
+
   const persistLearnerNote = useCallback(
     async (note: string) => {
       await saveLearnerNote(note);
@@ -467,6 +525,8 @@ export function CurioProvider({ children }: { children: ReactNode }): JSX.Elemen
   const loadChapterSession = useCallback(async (chapterKey: string) => {
     const restored = await loadSessionByKey(chapterKey);
     if (restored) {
+      await readyRestored(restored, settings.language);
+      void loadFigures(restored.key).then(setFigures);
       storeRef.current = restored.store;
       setSummary(restored.summary);
       setHistory(restored.history as ChatTurn[]);
@@ -478,7 +538,7 @@ export function CurioProvider({ children }: { children: ReactNode }): JSX.Elemen
     } else {
       setBanner('Could not load that chapter. Please try uploading it again.');
     }
-  }, [settings.sessionBudgetUsd, learning.openChapter]);
+  }, [settings.sessionBudgetUsd, settings.language, learning.openChapter]);
 
   const renameChapter = useCallback(async (chapterKey: string, newTitle: string) => {
     await renameSessionByKey(chapterKey, newTitle);
@@ -499,6 +559,8 @@ export function CurioProvider({ children }: { children: ReactNode }): JSX.Elemen
     await deleteMastery(chapterKey);
     await deleteBank(chapterKey);
     await deletePath(chapterKey);
+    await deleteFigures(chapterKey);
+    await deleteGoal(chapterKey);
     setRecentProgress(await loadAllProgress());
     if (summary && normalizeChapterKey(summary.title) === chapterKey) {
       storeRef.current = null;
@@ -520,8 +582,9 @@ export function CurioProvider({ children }: { children: ReactNode }): JSX.Elemen
   const openStudy = useCallback(() => setScreen('study'), []);
   // A quiz from ready-made questions (question bank practice, a teacher's
   // worksheet, or sample-test practice) — graded and recorded like any quiz.
-  const startCustomQuiz = useCallback((questions: AssessmentQuestion[], source: BankSource) => {
+  const startCustomQuiz = useCallback((questions: AssessmentQuestion[], source: BankSource, pack?: TeacherPack) => {
     if (questions.length === 0) return;
+    setQuizPack(pack ?? null);
     quizSourceRef.current = source;
     setAssessmentKind('quiz');
     setAssessmentResult(null);
@@ -581,6 +644,7 @@ export function CurioProvider({ children }: { children: ReactNode }): JSX.Elemen
       startReview,
       endReview,
       sourcesFor,
+      figureFor,
       learnerNote: learning.learnerNote,
       saveLearnerNote: persistLearnerNote,
       assessmentKind,
@@ -590,12 +654,21 @@ export function CurioProvider({ children }: { children: ReactNode }): JSX.Elemen
       vectorStore,
       openStudy,
       startCustomQuiz,
+      quizPack,
+      recordConcepts: learning.record,
+      rewards,
+      earnStars,
+      countEvent,
+      justEarned,
+      dismissBadges,
+      kidMode,
+      tutorOptions: learning.tutorOptions,
       memoryText: learning.memoryText,
       canGoBack: nav.canGoBack,
       goBack: nav.goBack,
       goHome: nav.goHome,
     }),
-    [nav.canGoBack, nav.goBack, nav.goHome, learning.memoryText, vectorStore, openStudy, startCustomQuiz, assessmentKind, startPlacement, streamingText, learning.concepts, learning.mastery, learning.explainTarget, learning.cancelExplain, learning.learnerNote, startExplain, reviewScope, startReview, endReview, sourcesFor, persistLearnerNote, ingest.progress, ingest.note, ingest.choices, ingest.capturable, ingest.selectChapterSpan, ingest.openBookChapters, ingest.startCapture, ingest.startIngest, screen, settings, summary, history, turnCount, puzzle, thinking, banner, assessmentQuestions, assessmentResult, assessmentBusy, priorProgress, recentProgress, openSettings, closeSettings, saveSettings, refreshKey, ask, dismissPuzzle, notePuzzleResult, clearChapter, startAssessment, submitAssessment, backToChat, goToDashboard, backToLibrary, clearProgress, loadChapterSession, renameChapter, deleteChapter],
+    [quizPack, rewards, earnStars, countEvent, justEarned, dismissBadges, kidMode, learning.record, learning.tutorOptions, nav.canGoBack, nav.goBack, nav.goHome, learning.memoryText, vectorStore, openStudy, startCustomQuiz, assessmentKind, startPlacement, streamingText, learning.concepts, learning.mastery, learning.explainTarget, learning.cancelExplain, learning.learnerNote, startExplain, reviewScope, startReview, endReview, sourcesFor, figureFor, persistLearnerNote, ingest.progress, ingest.note, ingest.choices, ingest.capturable, ingest.selectChapterSpan, ingest.openBookChapters, ingest.startCapture, ingest.startIngest, screen, settings, summary, history, turnCount, puzzle, thinking, banner, assessmentQuestions, assessmentResult, assessmentBusy, priorProgress, recentProgress, openSettings, closeSettings, saveSettings, refreshKey, ask, dismissPuzzle, notePuzzleResult, clearChapter, startAssessment, submitAssessment, backToChat, goToDashboard, backToLibrary, clearProgress, loadChapterSession, renameChapter, deleteChapter],
   );
 
   return <CurioContext.Provider value={value}>{children}</CurioContext.Provider>;
@@ -605,6 +678,14 @@ export function useCurio(): CurioContextValue {
   const ctx = useContext(CurioContext);
   if (!ctx) throw new Error('useCurio must be used within CurioProvider');
   return ctx;
+}
+
+// Sessions saved before embedders were recorded: their vectors' space is
+// unknown, so rebuild them in the space this chapter would get today.
+async function readyRestored(restored: RestoredSession, language: string): Promise<void> {
+  if (!restored.needsReindex) return;
+  const sample = restored.store.sample(40).map((c) => c.text).join('\n');
+  await reindex(restored.store, pickEmbedder(sample, language));
 }
 
 function bannerForCode(): Record<string, string> {

@@ -1,6 +1,7 @@
 import { VectorStore } from '@/lib/index/vector-store';
 import type { ChapterSummary, ChatTurn, Chunk } from '@/types/session';
 import { encryptSession, decryptSession } from '@/lib/util/crypto';
+import { isEmbedderId, type EmbedderId } from '@/lib/index/embedder-choice';
 
 const CURRENT_SESSION_KEY = 'curio.currentSessionKey';
 const SAVED_SESSIONS_LIST_KEY = 'curio.savedSessionsList';
@@ -21,6 +22,9 @@ export interface SerializedSession {
   readonly turnCount: number;
   readonly spentUsd: number;
   readonly bookKey?: string;
+  // Embedding space of the chunks. Absent on sessions saved before 1.5: their
+  // space is unknown (neural or lexical), so they are re-embedded on load.
+  readonly embedder?: EmbedderId;
   readonly chunks: readonly {
     readonly id: string;
     readonly text: string;
@@ -38,10 +42,14 @@ export interface RestoredSession {
   readonly turnCount: number;
   readonly spentUsd: number;
   readonly bookKey?: string;
+  // True for a pre-1.5 session whose chunks must be re-embedded before search.
+  readonly needsReindex: boolean;
 }
 
-function normalizeKey(title: string): string {
-  return title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() || 'chapter';
+export function normalizeKey(title: string): string {
+  // Unicode letters/digits/marks: ASCII-only keys collapsed every Hindi or
+  // Tamil title to 'chapter', so those chapters overwrote each other.
+  return title.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim() || 'chapter';
 }
 
 function sessionKeyFor(chapterKey: string): string {
@@ -83,6 +91,7 @@ export async function saveActiveSession(
     turnCount,
     spentUsd,
     bookKey,
+    embedder: store.embedder,
     chunks: chunks.map((c) => ({
       id: c.id,
       text: c.text,
@@ -145,7 +154,8 @@ export async function loadSessionByKey(chapterKey: string): Promise<RestoredSess
     const plaintext = await decryptSession(ciphertext);
     const session = JSON.parse(plaintext) as SerializedSession;
 
-    const store = new VectorStore();
+    const known = isEmbedderId(session.embedder);
+    const store = new VectorStore(known ? session.embedder : 'lexical');
     const chunks: Chunk[] = session.chunks.map((c) => ({
       id: c.id,
       text: c.text,
@@ -165,6 +175,7 @@ export async function loadSessionByKey(chapterKey: string): Promise<RestoredSess
       turnCount: session.turnCount,
       spentUsd: session.spentUsd,
       bookKey: session.bookKey,
+      needsReindex: !known,
     };
   } catch (err) {
     console.error('[Curio] Failed to load session for key:', chapterKey, err);

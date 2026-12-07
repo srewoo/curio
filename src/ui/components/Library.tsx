@@ -49,7 +49,7 @@ export function Library(): JSX.Element | null {
     <div className="mt-6">
       <div className="flex items-center justify-between mb-2">
         <span className="text-[11px] text-ink-3 uppercase tracking-wide">Your library</span>
-        <button className="text-[11px] text-[#8A8067] hover:underline font-medium" onClick={goToDashboard}>
+        <button className="text-[11px] text-ink-3 hover:underline font-medium" onClick={goToDashboard}>
           View Performance Dashboard &rarr;
         </button>
       </div>
@@ -57,7 +57,7 @@ export function Library(): JSX.Element | null {
       {books.length > 0 && (
         <div className="flex flex-wrap gap-1.5 mb-2">
           {books.map((b) => (
-            <span key={b.key} className="inline-flex items-center gap-1.5 text-xs bg-sage-tint text-[#0F6E56] rounded-full pl-3 pr-1.5 py-1">
+            <span key={b.key} className="inline-flex items-center gap-1.5 text-xs bg-sage-tint text-sage-deep rounded-full pl-3 pr-1.5 py-1">
               <button className="hover:underline" onClick={() => void openBookChapters(b.key)} title="Pick a chapter from this book">
                 📚 {b.title} · {b.chapters} chapters
               </button>

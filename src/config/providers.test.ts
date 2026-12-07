@@ -49,3 +49,17 @@ describe('live list and coercion', () => {
     expect(coerceUnifiedModelId('openai', 'gpt-4.1')).toBe('gpt-4o');
   });
 });
+
+import { registerLiveModels as reg, safetyModelFor } from './providers';
+
+describe('safetyModelFor', () => {
+  it('uses the small default unless the key lacks it', () => {
+    reg('openai', []);
+    expect(safetyModelFor('openai', 'gpt-4.1')).toBe('gpt-4o-mini');
+    reg('openai', [{ id: 'gpt-4.1', label: 'GPT-4.1' }, { id: 'gpt-4.1-nano', label: 'nano' }]);
+    expect(safetyModelFor('openai', 'gpt-4.1')).toBe('gpt-4.1-nano');
+    reg('openai', [{ id: 'gpt-4.1', label: 'GPT-4.1' }, { id: 'gpt-4o', label: 'GPT-4o' }]);
+    expect(safetyModelFor('openai', 'gpt-4.1')).toBe('gpt-4.1');
+    reg('openai', []);
+  });
+});
