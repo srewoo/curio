@@ -2,7 +2,9 @@ import { z } from 'zod';
 import type { ProviderId } from '@/config/providers';
 import type { ChapterSummary, RetrievedChunk } from '@/types/session';
 import type { VectorStore } from '@/lib/index/vector-store';
-import { embed, getEmbeddingMode } from '@/lib/index/embeddings';
+import { embedWith } from '@/lib/index/embeddings';
+import type { EmbedderId } from '@/lib/index/embedder-choice';
+import { lexicalHits, mergeHits } from './hybrid';
 import { callBroker } from '@/lib/llm/client';
 import { buildContextBlock, buildSummaryPrompt, FOLLOWUP_INSTRUCTION } from './prompt';
 import { extractJson } from '@/lib/util/json';
@@ -16,16 +18,37 @@ export interface Retrieval {
   readonly grounded: boolean; // max score ≥ threshold (PRD §6.4/§6.7)
 }
 
-// Neural and lexical scores live on different scales (see RETRIEVAL).
-export function groundednessThreshold(mode: ReturnType<typeof getEmbeddingMode>): number {
-  return mode === 'fallback' ? RETRIEVAL.lexicalGroundednessThreshold : RETRIEVAL.groundednessThreshold;
+// Each embedding space has its own score scale (see RETRIEVAL). 'fallback' is
+// the legacy name for the lexical embedder.
+export function groundednessThreshold(embedder: EmbedderId | 'fallback' | 'neural' | 'unknown'): number {
+  if (embedder === 'lexical' || embedder === 'fallback') return RETRIEVAL.lexicalGroundednessThreshold;
+  if (embedder === 'multilingual-minilm') return RETRIEVAL.multilingualGroundednessThreshold;
+  return RETRIEVAL.groundednessThreshold;
+}
+
+// Re-embed every chunk with `embedder` (index moved to another space).
+export async function reindex(store: VectorStore, embedder: EmbedderId): Promise<void> {
+  const res = await embedWith(embedder, store.all().map((c) => c.text));
+  store.reembed(res.embedder, res.vectors);
 }
 
 export async function retrieve(store: VectorStore, query: string): Promise<Retrieval> {
-  const q = await embed(query);
-  const chunks = store.search(q, RETRIEVAL.topK);
-  const top = chunks[0]?.score ?? 0;
-  return { chunks, grounded: top >= groundednessThreshold(getEmbeddingMode()) };
+  let q = await embedWith(store.embedder, [query]);
+  // The index's model can't run here (any more): move the index to the space
+  // the query landed in, so scores stay meaningful.
+  if (q.embedder !== store.embedder) {
+    await reindex(store, q.embedder);
+    q = await embedWith(store.embedder, [query]);
+  }
+  const neural = store.search(q.vectors[0]!, store.size);
+  // English bge handles rare terms; the rescue is for the multilingual model
+  // (and lexical mode, where it matches the scoring anyway).
+  const lexical = store.embedder === 'bge-small-en' ? [] : lexicalHits(query, store.all());
+  const chunks = mergeHits(neural.slice(0, RETRIEVAL.topK), lexical, RETRIEVAL.topK);
+  const top = neural[0]?.score ?? 0;
+  // Hybrid: grounded if the embedder is confident OR a content word of the
+  // question appears verbatim in the chapter (see hybrid.ts).
+  return { chunks, grounded: top >= groundednessThreshold(store.embedder) || lexical.length > 0 };
 }
 
 const summarySchema = z.object({ overview: z.string(), starters: z.array(z.string()).min(1) });

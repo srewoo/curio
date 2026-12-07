@@ -14,8 +14,8 @@ const STEPS: { key: IngestPhase; label: string; icon: IconName }[] = [
 ];
 
 // Transcribing replaces "opening" for recordings (shown under the same row).
-const ORDER: Record<IngestPhase, number> = { opening: 0, transcribing: 0, reading: 1, preparing: 2, indexing: 3 };
-const LABEL_OVERRIDE: Partial<Record<IngestPhase, string>> = { transcribing: 'Listening to the recording' };
+const ORDER: Record<IngestPhase, number> = { opening: 0, transcribing: 0, reading: 1, preparing: 2, indexing: 3, pictures: 3 };
+const LABEL_OVERRIDE: Partial<Record<IngestPhase, string>> = { transcribing: 'Listening to the recording', pictures: 'Saving the pictures' };
 
 export function Ingesting(): JSX.Element {
   const { ingestProgress } = useCurio();
@@ -56,7 +56,7 @@ export function Ingesting(): JSX.Element {
 }
 
 function badge(state: 'done' | 'active' | 'queued'): string {
-  if (state === 'done') return 'bg-sage-tint text-[#0F6E56]';
+  if (state === 'done') return 'bg-sage-tint text-sage-deep';
   if (state === 'active') return 'bg-amber-tint text-amber-ink';
-  return 'bg-[#F1EFE8] text-[#888780]';
+  return 'bg-paper-2 text-ink-3';
 }

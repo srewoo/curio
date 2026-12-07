@@ -9,6 +9,8 @@ import { chatToMarkdown, downloadText, safeFileName } from '@/lib/export/markdow
 import { useStoryboard } from '@/ui/hooks/useStoryboard';
 import { StoryPlayer } from '@/ui/components/StoryPlayer';
 import { shouldWarnBeforeQuiz, unstudiedConcepts } from '@/lib/mastery/mastery';
+import { MIN_TRIES_FOR_REVEAL, MIN_TRIES_WHEN_ASKED } from '@/lib/tutor/hint-gate';
+import { StarsBadge } from '@/ui/components/StarsBadge';
 
 const SHOW_ANSWER = 'Please show me the full worked answer now.';
 
@@ -19,8 +21,10 @@ export function Chat(): JSX.Element {
     summary, history, thinking, turnsUntilPuzzle, puzzle, ask, dismissPuzzle, notePuzzleResult, startAssessment,
     clearChapter, backToLibrary, settings, streamingText, concepts, chapterKey, explainTarget, startExplain,
     cancelExplain, startReview, sourcesFor, canPlace, startPlacement, bookKey, openBookChapters, ingestNote, openStudy,
-    mastery,
+    mastery, figureFor, kidMode,
   } = useCurio();
+  // Turns already on screen when the chat opened are never auto-read.
+  const seenAtOpen = useRef(new Set(history.map((t) => t.id)));
   const storyboard = useStoryboard();
   const [noteDismissed, setNoteDismissed] = useState(false);
   const [input, setInput] = useState('');
@@ -32,6 +36,10 @@ export function Chat(): JSX.Element {
   const lastTurn = history[history.length - 1];
   const prevTurn = history[history.length - 2];
   // Only a grounded chapter answer to a real question can become a storyboard.
+  // Open homework problem (hint-first): tries so far, and whether asking for
+  // the answer would unlock it yet.
+  const openProblem = hintMode && lastTurn?.role === 'tutor' && lastTurn.hint?.problemOpen ? lastTurn.hint : null;
+  const canAskAnswer = !openProblem || openProblem.tries >= MIN_TRIES_WHEN_ASKED;
   const canStoryboard =
     lastTurn?.role === 'tutor' && prevTurn?.role === 'user' && lastTurn.groundedChunkIds.length > 0 && lastTurn.explainScore === undefined;
 
@@ -58,7 +66,8 @@ export function Chat(): JSX.Element {
       <div className="flex items-center gap-2 mb-4 flex-wrap">
         <div className="w-7 h-7 rounded-lg bg-sage text-sage-ink flex items-center justify-center"><Icon name="book" /></div>
         <div className="text-[15px] font-medium tracking-tight">{summary?.title ?? 'Your chapter'}</div>
-        <span className="ml-auto text-[11px] text-ink-3 bg-paper-2 px-2.5 py-1 rounded-full border border-line whitespace-nowrap">
+        <span className="ml-auto"><StarsBadge big={kidMode} /></span>
+        <span className="text-[11px] text-ink-3 bg-paper-2 px-2.5 py-1 rounded-full border border-line whitespace-nowrap">
           {turnsUntilPuzzle} of 5 until next puzzle
         </span>
         <button className="curio-btn py-1.5 px-3 text-xs" onClick={backToLibrary} disabled={thinking} title="Go back to the library upload screen">
@@ -133,6 +142,16 @@ export function Chat(): JSX.Element {
         </div>
       )}
 
+      {kidMode && chapterKey && concepts.length > 0 && !explainTarget && (
+        <button className="curio-card p-4 mb-3 bg-sage-tint border-sage-line text-left flex items-center gap-3 w-full hover:border-sage" onClick={openStudy}>
+          <span className="text-2xl" aria-hidden>📖</span>
+          <span className="flex-1">
+            <span className="block text-base font-medium">Start today's lesson</span>
+            <span className="block text-sm text-ink-2">Curio teaches you, then asks a question. Earn stars!</span>
+          </span>
+        </button>
+      )}
+
       {history.length === 0 && summary && (
         <div className="curio-card p-4 mb-3">
           <p className="text-sm text-ink-2 leading-relaxed mb-3">{summary.overview}</p>
@@ -147,7 +166,17 @@ export function Chat(): JSX.Element {
 
       <div className="flex flex-col gap-3.5 flex-1">
         {history.map((turn) => (
-          <ChatBubble key={turn.id} turn={turn} onFollowUp={submit} sourcesFor={sourcesFor} language={settings.language} age={settings.ageBand} />
+          <ChatBubble
+            key={turn.id}
+            turn={turn}
+            onFollowUp={submit}
+            sourcesFor={sourcesFor}
+            figureFor={figureFor}
+            language={settings.language}
+            age={settings.ageBand}
+            large={kidMode}
+            autoSpeak={kidMode && !seenAtOpen.current.has(turn.id)}
+          />
         ))}
         {streamingText && <StreamingBubble text={streamingText} />}
         {thinking && !streamingText && <div className="self-start text-sm text-ink-3 italic">Curio is thinking…</div>}
@@ -158,8 +187,20 @@ export function Chat(): JSX.Element {
       </div>
 
       <div className="flex flex-wrap gap-1.5 mt-3">
+        {openProblem && !thinking && !explainTarget && (
+          <span className="text-[12px] text-ink-2 bg-paper-2 border border-line rounded-full px-3 py-1.5" role="status">
+            Your tries: {Math.min(openProblem.tries, MIN_TRIES_FOR_REVEAL)} of {MIN_TRIES_FOR_REVEAL}
+          </span>
+        )}
         {hintMode && !thinking && !explainTarget && lastTurn?.role === 'tutor' && lastTurn.explainScore === undefined && (
-          <button className="curio-pill" onClick={() => submit(SHOW_ANSWER)}>Show me the full answer</button>
+          <button
+            className="curio-pill"
+            disabled={!canAskAnswer}
+            title={canAskAnswer ? undefined : 'Have one go first — then you can see the full answer.'}
+            onClick={() => submit(SHOW_ANSWER)}
+          >
+            {canAskAnswer ? 'Show me the full answer' : 'Full answer unlocks after one try'}
+          </button>
         )}
         {canStoryboard && !thinking && !explainTarget && storyboard.forTurn !== lastTurn.id && (
           <button className="curio-pill" disabled={storyboard.busy} onClick={() => void storyboard.make(prevTurn!, lastTurn!)}>
@@ -171,7 +212,7 @@ export function Chat(): JSX.Element {
           <button className="curio-pill" onClick={startExplain} title="Explain an idea in your own words">Explain it back</button>
         )}
         {explainTarget && (
-          <span className="text-[12px] text-[#0F6E56] bg-sage-tint rounded-full px-3 py-1.5 flex items-center gap-2">
+          <span className="text-[12px] text-sage-deep bg-sage-tint rounded-full px-3 py-1.5 flex items-center gap-2">
             Explaining: <b>{explainTarget.name}</b>
             <button className="text-ink-3 hover:text-ink underline" onClick={cancelExplain}>skip</button>
           </span>
@@ -181,7 +222,7 @@ export function Chat(): JSX.Element {
       {dictation.error && <p className="text-xs text-amber-ink mt-2">{dictation.error}</p>}
       <div className="flex gap-2 items-center pt-4 mt-3 -mx-8 px-3 pb-1 border-t border-line bg-paper-2">
         <input
-          className="curio-input flex-1"
+          className={`curio-input flex-1 ${kidMode ? 'text-base py-3' : ''}`}
           placeholder={explainTarget ? 'Explain it in your own words…' : 'Ask about the chapter…'}
           value={input}
           onChange={(e) => setInput(e.target.value)}

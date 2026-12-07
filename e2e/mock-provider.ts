@@ -7,6 +7,16 @@ const usage = { input_tokens: 100, output_tokens: 50 };
 const headers = { 'access-control-allow-origin': '*' };
 
 export const TUTOR_ANSWER = 'Evaporation is when water turns into vapour because the sun heats it [p. 1].';
+// Guided lesson content (src/lib/lesson/generate.ts): mini-lesson + one check.
+export const LESSON_TEXT = 'When the sun warms a puddle, the water slowly turns into invisible vapour [p. 1].';
+const LESSON = { lesson: LESSON_TEXT, check: { question: 'What turns puddle water into vapour?', choices: ['The sun’s heat', 'The moon', 'Salt', 'Shade'], correctIndex: 0, explanation: 'Heat gives water the energy to evaporate.' } };
+
+// Teacher helper drafts (src/lib/classroom/helper.ts).
+const TEACHER_DRAFTS = [
+  { kind: 'mcq', question: 'Why does a puddle disappear on a sunny day?', choices: ['The sun heats it into vapour', 'The ground drinks it all', 'It freezes', 'Birds drink it'], correctIndex: 0, rubric: '', commonMistake: 'Thinking the ground soaks it all up', concept: 'c1' },
+  { kind: 'text', question: 'Explain how clouds form.', choices: [], correctIndex: -1, rubric: 'vapour rises and cools; tiny droplets', commonMistake: 'Saying clouds are smoke', concept: 'c2' },
+];
+
 export const WEB_ANSWER = 'A rainbow forms when sunlight bends inside raindrops.';
 
 const concepts = [
@@ -36,8 +46,16 @@ function quiz(): unknown[] {
   return [mcq('What makes water evaporate?', 'c1'), mcq('What forms clouds?', 'c2')];
 }
 
+function lastUserText(messages: { content: unknown }[] | undefined): string {
+  const c = messages?.[messages.length - 1]?.content;
+  if (typeof c === 'string') return c;
+  return Array.isArray(c) ? c.map((p: { text?: string }) => p.text ?? '').join('') : '';
+}
+
 function replyFor(body: { system?: string; messages?: { content: unknown }[]; tools?: unknown[]; max_tokens?: number }): string {
   const system = body.system ?? '';
+  if (lastUserText(body.messages).includes('as a short mini-lesson')) return JSON.stringify(LESSON);
+  if (system.includes('help a teacher prepare questions')) return JSON.stringify(TEACHER_DRAFTS);
   if (body.tools) return WEB_ANSWER;
   if (body.max_tokens === 1) return 'hi';
   if (system.includes('child-safety reviewer')) return 'SAFE';

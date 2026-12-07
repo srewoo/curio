@@ -1,12 +1,10 @@
-import { useEffect, useState } from 'react';
 import { useCurio } from '@/state/store';
-import type { LearningPath, RecommendationReason, StepStatus } from '@/types/path';
-import { loadPath, savePath } from '@/lib/path/store';
-import { generatePath } from '@/lib/path/generate';
+import type { RecommendationReason, StepStatus } from '@/types/path';
+import { useLearningPath } from '@/ui/hooks/useLearningPath';
 import { pathPercent, recommend, stepStatus, teachPrompt } from '@/lib/path/path';
 
 const STATUS: Readonly<Record<StepStatus, { label: string; cls: string }>> = {
-  mastered: { label: 'Mastered', cls: 'bg-sage-tint text-[#0F6E56]' },
+  mastered: { label: 'Mastered', cls: 'bg-sage-tint text-sage-deep' },
   due: { label: 'Review due', cls: 'bg-amber-tint text-amber-ink' },
   learning: { label: 'Learning', cls: 'bg-paper-2 text-ink-2' },
   ready: { label: 'Ready', cls: 'bg-paper-2 text-ink-2' },
@@ -24,31 +22,8 @@ const WHY: Readonly<Record<RecommendationReason, string>> = {
 // The chapter as an ordered path with "I can…" goals. Progress and the next
 // recommendation come from local mastery, so they update for free.
 export function PathTab(): JSX.Element {
-  const { settings, concepts, mastery, chapterKey, vectorStore, ask, backToChat, startExplain } = useCurio();
-  const [path, setPath] = useState<LearningPath | null>(null);
-  const [busy, setBusy] = useState(true);
-
-  useEffect(() => {
-    if (!chapterKey || concepts.length === 0) return setBusy(false);
-    let live = true;
-    void (async () => {
-      let p = await loadPath(chapterKey);
-      // Concepts re-extracted since the path was planned → re-plan.
-      if (p && !p.steps.every((s) => concepts.some((c) => c.id === s.conceptId))) p = null;
-      if (!p) {
-        const store = vectorStore();
-        p = await generatePath(settings.provider, settings.textModel, settings.ageBand, chapterKey, concepts, store?.sample(10) ?? [], new Date());
-        if (p) await savePath(p);
-      }
-      if (live) {
-        setPath(p);
-        setBusy(false);
-      }
-    })();
-    return () => {
-      live = false;
-    };
-  }, [chapterKey, concepts, settings.provider, settings.textModel, settings.ageBand, vectorStore]);
+  const { concepts, mastery, ask, backToChat, startExplain } = useCurio();
+  const { path, busy } = useLearningPath();
 
   if (concepts.length === 0) return <p className="text-sm text-ink-2">Curio is still finding the key ideas in this chapter. Check back in a moment.</p>;
   if (busy || !path) return <p className="text-sm text-ink-3">Planning your path…</p>;

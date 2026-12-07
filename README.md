@@ -66,7 +66,7 @@ npm run dev          # vite dev server / HMR
 * **Placement check**: on a new chapter, an optional one-question-per-concept check (with an honest "not sure" option) seeds mastery and the review schedule, so known material becomes review instead of teaching.
 * **Optional web search** (Settings, off by default, PIN-protected): questions the chapter doesn't cover can be answered via the provider's built-in search tool — Anthropic `web_search_20250305`, OpenAI Responses `web_search`, Gemini `google_search`, OpenRouter `web` plugin. Labelled "From the web", sources shown (https only), same topic filter + second-pass safety, and a per-search fee estimate counted in the session budget.
 * **Parent tools**: weekly summary + per-concept mastery bars on the Dashboard, an optional encrypted learner note, and the **Settings PIN lock** (forgot-PIN reset also clears the API key).
-* **Tests**: 89 unit tests (`npm test`) and 10 end-to-end tests (`npm run test:e2e`) that drive the built extension in Chromium with the AI provider mocked (`e2e/mock-provider.ts`) — covering upload → streamed cited answer, placement, library, EPUB/PDF books, web search on/off, PIN lock, export, and page capture.
+* **Tests**: 468 unit tests (`npm test`) and 29 end-to-end tests (`npm run test:e2e`) that drive the built extension in Chromium with the AI provider mocked (`e2e/mock-provider.ts`) — covering upload → streamed cited answer, placement, library, EPUB/PDF books, web search on/off, PIN lock, export, and page capture.
 
 **Also new:**
 * **Chrome's built-in AI** (`src/lib/llm/chrome-ai.ts`): pick "Chrome's built-in AI (Gemini Nano)" — no API key, free, on-device. Runs in the Curio window via the Prompt API (Chrome 138+; needs ~22 GB free disk and a >4 GB GPU or 16 GB RAM), bypassing the key-holding service worker. English only, small context window (the chapter excerpt is trimmed to fit, keeping the question), no web search.
@@ -87,7 +87,25 @@ npm run dev          # vite dev server / HMR
 * **Retrieval eval** (`eval/`, `npm run eval`): 59 golden questions + 8 off-chapter ones measuring recall@k, MRR and groundedness accuracy; opt-in faithfulness judge (`npm run eval:faithfulness`, needs `ANTHROPIC_API_KEY`).
 * Under-11s: every generated translation, word meaning and storyboard passes the second-pass safety review (fails closed).
 
+**New in 1.5:**
+* **Guided lesson** (Learn → Lesson, now the first tab): Curio leads — the next few ideas on the path, each as a short grounded mini-lesson → one check question → feedback; a miss is re-taught once a different way. Results feed mastery and spaced review (`src/lib/lesson`).
+* **Hint-first enforced in code** (`src/lib/tutor/hint-gate.ts`): tries are tracked per problem on each tutor turn; the full solution unlocks after 2 tries, or 1 try plus asking. A draft that gives the answer away is caught before display (locked problems aren't streamed), redrafted once, then cut back to a hint.
+* **Pictures from the chapter** (`src/lib/figures`): photo/scanned pages with figures and text-PDF pages that draw images or diagrams are kept as small encrypted JPEGs (≤30 per chapter) and shown beside answers and lessons that cite them. Needs the original files, so chapters reopened from a saved book show only pictures saved at upload.
+* **Multilingual retrieval**: chapters in another script, or a non-English reply language, are indexed with multilingual MiniLM (~118 MB one-time download); each index records its embedder and queries always use the same one. Lexical fallback now tokenizes any script. Chapter keys keep non-Latin letters (before, every Hindi/Tamil title collided on `chapter`). The multilingual groundedness threshold (0.35) comes from a small live measurement (see `constants.ts`); questions whose content words appear verbatim in the chapter are grounded lexically (hybrid, `src/lib/rag/hybrid.ts`). A proper Indic golden set is still to do.
+* **Young-child mode** (Settings; default on at 8 and under): answers read aloud, under ~80 words, bigger text, lesson-first. **Stars and a daily streak** for correct work only (`src/lib/rewards`).
+* **Easier setup**: a free on-device option is offered first when the computer can run it; a pasted key switches to its provider; a 3-step key guide per provider.
+* **Whole-book learning** for bookmarked PDFs/EPUBs and saved books (≤400 pages).
+* **Teacher packs** (Learn → Questions): export the chapter's questions (and an optional note) as a `.curio-pack.json`; students open it and practise against their own copy of the chapter. Questions only, strict schema, moderated on import (`src/lib/classroom`).
+* **Test-date pacing** (Learn → Lesson): set a test date; Curio compares ideas learnt with a steady pace (on track / a little behind / behind), sizes each lesson to finish the day before, and switches lessons to revising the weakest ideas in the last 2 days (`src/lib/pacing`).
+* **Badges and certificates**: 13 data-defined badges for real milestones (lessons, perfect quizzes and explain-backs, chapters mastered, streaks, stars) with a toast when earned; a printable "Chapter mastered" certificate per mastered chapter (Dashboard → Achievements). The name is typed at print time and never saved.
+* **Class results without a server**: after a teacher pack, the student saves a results file (nickname, a score and miss reason per question — never their answers; nicknames reject digits and `@`). The teacher opens everyone's files for a class summary — students needing help first, hardest questions first, who missed each — and can print it (`src/lib/classroom/results.ts`).
+* **Teacher helper**: drafts grounded questions with rubrics, the usual wrong idea, and distractors built from it; the teacher keeps the good ones for the next pack.
+* **Dark mode** (Settings → Appearance; automatic by default): the palette is CSS variables, every text pair meets WCAG AA in both themes, diagrams follow the theme. Also fixes the `red-*` colours, which were never defined.
+* **Eval**: 4 fixture chapters (water cycle, fractions, history, biology), 108 in-chapter + 16 off-chapter questions.
+
 **Known follow-ups (tracked in TRD §16/§17):**
+- **Non-English safety content** still needs native-speaker review: the Indic topic-filter lists, and translated crisis replies (deliberately not machine-translated; see `topic-filter.ts`).
+- **Faithfulness eval** has still never been run (needs `ANTHROPIC_API_KEY`).
 - **Lexical fallback can't detect off-topic questions** (eval: score ranges overlap), so in that mode the gate only rejects near-zero overlap and the tutor's grounding rule declines the rest; web-search fallback rarely triggers in that mode.
 - **Network-loss resumability** during ingest (PRD §6.9): per-page failures are handled; whole-ingest resume is not.
 

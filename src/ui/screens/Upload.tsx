@@ -56,7 +56,7 @@ export function Upload(): JSX.Element {
         onDragLeave={() => setDragging(false)}
         onDrop={(e) => { e.preventDefault(); setDragging(false); handleFiles(e.dataTransfer.files); }}
       >
-        <div className="text-[#8A8067] flex justify-center mb-2.5"><Icon name="upload" size={28} /></div>
+        <div className="text-ink-3 flex justify-center mb-2.5"><Icon name="upload" size={28} /></div>
         <div className="text-sm font-medium mb-1">Drop pages here or browse</div>
         <div className="text-xs text-ink-3">
           Up to {INGEST_LIMITS.maxFiles} files, {Math.round(INGEST_LIMITS.maxTotalBytes / (1024 * 1024))} MB total · photos, PDF, EPUB, Word, text, video, audio
@@ -77,7 +77,7 @@ export function Upload(): JSX.Element {
             <span className="block text-sm font-medium">Learn from the page you were reading</span>
             <span className="block text-xs text-ink-3 truncate">{capturableTab.title} · {new URL(capturableTab.url).hostname}</span>
           </span>
-          <span className="text-sm text-[#0F6E56] font-medium">Import &rarr;</span>
+          <span className="text-sm text-sage-deep font-medium">Import &rarr;</span>
         </button>
       )}
 
@@ -91,7 +91,7 @@ export function Upload(): JSX.Element {
             <span className="block text-sm font-medium">{dueCount} card{dueCount === 1 ? '' : 's'} ready to review</span>
             <span className="block text-xs text-ink-3">A quick review now helps you remember for longer.</span>
           </span>
-          <span className="text-sm text-[#0F6E56] font-medium">Start &rarr;</span>
+          <span className="text-sm text-sage-deep font-medium">Start &rarr;</span>
         </button>
       )}
 

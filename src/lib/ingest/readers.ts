@@ -27,6 +27,8 @@ export async function imageFileToPage(file: File): Promise<PageImage> {
 export interface PdfPage {
   readonly text: string | null; // text layer, when the page has real text
   readonly image: () => Promise<PageImage>; // lazy render for scanned pages
+  // Lazy: does the page draw a picture or a diagram? (operator list scan)
+  readonly hasFigure: () => Promise<boolean>;
 }
 
 export interface PdfBook {
@@ -36,9 +38,9 @@ export interface PdfBook {
 
 type PdfDoc = Awaited<ReturnType<typeof import('pdfjs-dist')['getDocument']>['promise']>;
 
-async function renderPage(doc: PdfDoc, n: number): Promise<PageImage> {
+async function renderPage(doc: PdfDoc, n: number, scale = 2): Promise<PageImage> {
   const page = await doc.getPage(n);
-  const viewport = page.getViewport({ scale: 2 });
+  const viewport = page.getViewport({ scale });
   const canvas = document.createElement('canvas');
   canvas.width = viewport.width;
   canvas.height = viewport.height;
@@ -50,6 +52,24 @@ async function renderPage(doc: PdfDoc, n: number): Promise<PageImage> {
   );
   page.cleanup();
   return { mimeType: 'image/png', dataBase64: await blobToBase64(blob) };
+}
+
+// Vector diagrams draw many paths; a few are just rules and boxes around text.
+const DIAGRAM_PATH_OPS = 40;
+
+async function pageHasFigure(doc: PdfDoc, n: number): Promise<boolean> {
+  const pdfjs = await import('pdfjs-dist');
+  const { OPS } = pdfjs;
+  const images = new Set<number>([OPS.paintImageXObject, OPS.paintInlineImageXObject, OPS.paintImageMaskXObject, OPS.paintImageXObjectRepeat]);
+  const page = await doc.getPage(n);
+  const { fnArray } = await page.getOperatorList();
+  page.cleanup();
+  let paths = 0;
+  for (const fn of fnArray) {
+    if (images.has(fn)) return true;
+    if (fn === OPS.constructPath && ++paths >= DIAGRAM_PATH_OPS) return true;
+  }
+  return false;
 }
 
 // Top-level PDF bookmarks → chapter starts (1-based page numbers).
@@ -87,7 +107,11 @@ export async function readPdf(file: File, minTextChars: number, onPage?: (done: 
       .join('')
       .replace(/[ \t]+/g, ' ')
       .trim();
-    pages.push({ text: text.length >= minTextChars ? text : null, image: () => renderPage(doc, n) });
+    pages.push({
+      text: text.length >= minTextChars ? text : null,
+      image: () => renderPage(doc, n),
+      hasFigure: () => pageHasFigure(doc, n),
+    });
     onPage?.(n, doc.numPages);
   }
   return { pages, outline: await readOutline(doc) };

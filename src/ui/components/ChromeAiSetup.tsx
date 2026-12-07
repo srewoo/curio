@@ -38,7 +38,7 @@ export function ChromeAiSetup({ onStatus }: { onStatus: (ready: boolean) => void
   return (
     <div className="text-xs text-ink-2 leading-relaxed" role="status" aria-live="polite">
       {status === 'available' ? (
-        <p className="text-[#0F6E56]">✓ Ready. Runs on this computer — nothing is sent to an AI company, and it's free.</p>
+        <p className="text-sage-deep">✓ Ready. Runs on this computer — nothing is sent to an AI company, and it's free.</p>
       ) : (
         <p>{HELP[status]}</p>
       )}

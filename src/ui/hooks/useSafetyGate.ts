@@ -8,7 +8,7 @@ import { needsSecondPass, reviewDraft } from '@/lib/safety/second-pass';
 export function useSafetyGate(): (text: string) => Promise<boolean> {
   const { settings } = useCurio();
   return useCallback(
-    async (text: string) => !needsSecondPass(settings.ageBand) || (await reviewDraft(settings.provider, text)) === 'safe',
-    [settings.ageBand, settings.provider],
+    async (text: string) => !needsSecondPass(settings.ageBand) || (await reviewDraft(settings.provider, text, settings.textModel)) === 'safe',
+    [settings.ageBand, settings.provider, settings.textModel],
   );
 }

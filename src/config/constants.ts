@@ -18,6 +18,12 @@ export const INGEST_LIMITS = {
   acceptedMimePrefixes: ['image/'] as const,
 } as const;
 
+// "Learn the whole book": one index across every chapter. Bounded so on-device
+// embedding stays a few minutes and the saved session stays reasonable.
+export const WHOLE_BOOK = {
+  maxPages: 400,
+} as const;
+
 export const CHUNKING = {
   targetTokens: 500, // PRD §6.3
   overlapTokens: 50,
@@ -37,6 +43,13 @@ export const RETRIEVAL = {
   // only and let the tutor's own grounding rule decline off-topic questions.
   // Eval: keeps 100% of in-chapter questions (accuracy 0.493 → 0.881).
   lexicalGroundednessThreshold: 0.12,
+  // Multilingual MiniLM (non-English chapters / reply languages). Measured on
+  // a Hindi + English water-cycle chapter (live test, 2026-12-07): off-chapter
+  // questions top out at 0.02–0.12 (0.26–0.31 for an off-chapter SCIENCE term),
+  // in-chapter ones at 0.46–0.72. Rare technical words the model doesn't know
+  // score low even when present (संघनन: 0.12) — the lexical rescue in
+  // src/lib/rag/hybrid.ts grounds those. Small sample; widen with Indic evals.
+  multilingualGroundednessThreshold: 0.35,
 } as const;
 
 export const PUZZLE = {
@@ -81,7 +94,14 @@ export const COST = {
 export const LOW_TEXT_YIELD_CHARS = 40;
 
 export const EMBEDDING = {
-  // Default model; final pick is TRD §17 O1.
+  // Default model for English chapters; final pick is TRD §17 O1.
   modelId: 'Xenova/bge-small-en-v1.5',
+  // Chapters in another script, or a non-English reply language. 50+ languages
+  // incl. Hindi, Bengali, Telugu, Marathi, Tamil; same 384 dims. ~118 MB one-time
+  // download (quantized), so it is only fetched when actually needed.
+  multilingualModelId: 'Xenova/paraphrase-multilingual-MiniLM-L12-v2',
   dimensions: 384,
+  // Share of letters outside Latin script above which a chapter counts as
+  // non-English for embedder choice.
+  nonLatinShare: 0.15,
 } as const;

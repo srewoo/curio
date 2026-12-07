@@ -9,10 +9,11 @@ import { moderateText } from './moderate';
 import { paginateText, type OutlineEntry } from './structure';
 import { extractPage } from './vision-extract';
 import { chunkPages } from '@/lib/index/chunk';
-import { embedBatch, warmUpEmbedder } from '@/lib/index/embeddings';
+import { embedWith, warmUpEmbedder } from '@/lib/index/embeddings';
+import { pickEmbedder, type EmbedderId } from '@/lib/index/embedder-choice';
 import { VectorStore } from '@/lib/index/vector-store';
 
-export type IngestPhase = 'opening' | 'transcribing' | 'reading' | 'preparing' | 'indexing';
+export type IngestPhase = 'opening' | 'transcribing' | 'reading' | 'preparing' | 'indexing' | 'pictures';
 
 export interface IngestProgress {
   readonly phase: IngestPhase;
@@ -23,6 +24,7 @@ export interface IngestProgress {
 export interface IndexResult {
   readonly store: VectorStore;
   readonly chunkCount: number;
+  readonly embedder: EmbedderId;
 }
 
 // One tutor page. Text pages are ready; scanned pages render lazily and go
@@ -32,6 +34,10 @@ export interface LazySource {
   readonly text?: string;
   readonly image?: () => Promise<PageImage>;
   readonly untrusted?: boolean; // web pages + recordings: moderated before use
+  // Picture of the page, for showing its figures next to answers. Text-layer
+  // PDF pages only offer it when hasFigure() says the page draws something.
+  readonly picture?: () => Promise<PageImage>;
+  readonly hasFigure?: () => Promise<boolean>;
 }
 
 export interface OpenedUpload {
@@ -67,11 +73,16 @@ export async function openUpload(
     const offset = sources.length;
     const cat = extensionCategory(file);
     if (cat === 'image') {
-      sources.push({ name: file.name, image: () => imageFileToPage(file) });
+      const image = (): Promise<PageImage> => imageFileToPage(file);
+      sources.push({ name: file.name, image, picture: image });
     } else if (cat === 'pdf') {
       const pdf = await readPdf(file, INGEST_LIMITS.pdfTextMinChars, (done, total) => onProgress({ phase: 'opening', done, total }));
       pdf.pages.forEach((p, i) =>
-        sources.push(p.text !== null ? { name: `${file.name} p${i + 1}`, text: p.text } : { name: `${file.name} p${i + 1}`, image: p.image }),
+        sources.push(
+          p.text !== null
+            ? { name: `${file.name} p${i + 1}`, text: p.text, picture: p.image, hasFigure: p.hasFigure }
+            : { name: `${file.name} p${i + 1}`, image: p.image, picture: p.image },
+        ),
       );
       outline.push(...pdf.outline.map((o) => ({ title: o.title, startPage: o.startPage + offset })));
     } else if (cat === 'epub') {
@@ -158,16 +169,21 @@ export async function buildIndex(
   pages: readonly PageExtract[],
   onProgress: (p: IngestProgress) => void,
   pageRange?: PageRange,
+  language = 'en',
 ): Promise<IndexResult> {
   onProgress({ phase: 'preparing', done: 0, total: 1 });
-  await warmUpEmbedder(); // first-run weights fetch (TRD D3)
-
   const selected = pageRange ? pages.filter((p) => p.index >= pageRange.start && p.index <= pageRange.end) : pages;
+  // English model for English chapters; multilingual for other scripts or a
+  // non-English reply language. Chosen once, stored with the index.
+  const wanted = pickEmbedder(selected.map((p) => p.markdown).join('\n').slice(0, 20_000), language);
+  await warmUpEmbedder(wanted); // first-run weights fetch (TRD D3)
+
   const raw = chunkPages(selected);
-  const store = new VectorStore();
+  const store = new VectorStore(wanted);
   if (raw.length > 0) {
     onProgress({ phase: 'indexing', done: 0, total: raw.length });
-    const embeddings = await embedBatch(raw.map((r) => r.text));
+    const { embedder, vectors: embeddings } = await embedWith(wanted, raw.map((r) => r.text));
+    store.embedder = embedder;
     const chunks: Chunk[] = raw.map((r, i) => ({
       id: `c${i}`,
       page: r.page,
@@ -178,5 +194,5 @@ export async function buildIndex(
     onProgress({ phase: 'indexing', done: raw.length, total: raw.length });
   }
 
-  return { store, chunkCount: raw.length };
+  return { store, chunkCount: raw.length, embedder: store.embedder };
 }

@@ -79,8 +79,8 @@ function printReport(): void {
 
 describe('retrieval eval (lexical fallback embedder)', () => {
   it('has a big enough golden set', () => {
-    expect(GOLDEN.length).toBeGreaterThanOrEqual(50);
-    expect(ooc.length).toBeGreaterThanOrEqual(8);
+    expect(GOLDEN.length).toBeGreaterThanOrEqual(100);
+    expect(ooc.length).toBeGreaterThanOrEqual(16);
     expect(inChapter.length).toBe(rows.length);
   });
 
@@ -89,15 +89,15 @@ describe('retrieval eval (lexical fallback embedder)', () => {
   });
 
   // Floors sit a few points BELOW the measured lexical-fallback values
-  // (recall@1 0.678, recall@5 0.983, MRR 0.802, paraphrase recall@5 0.950,
-  // grounded acc 0.493, AUC 0.797) so noise or a harmless tweak doesn't flap,
+  // (recall@1 0.704, recall@5 0.981, MRR 0.816, paraphrase recall@5 0.971,
+  // kid recall@5 1.000, grounded acc 0.871, AUC 0.755; four fixtures) so noise or a harmless tweak doesn't flap,
   // but a real regression in chunking / embedding / store fails the build.
   it('holds retrieval floors', () => {
-    expect(recallAt(rows, 1)).toBeGreaterThanOrEqual(0.62);
-    expect(recallAt(rows, RETRIEVAL.topK)).toBeGreaterThanOrEqual(0.93);
-    expect(mrr(rows)).toBeGreaterThanOrEqual(0.75);
-    expect(recallAt(subset('paraphrase'), RETRIEVAL.topK)).toBeGreaterThanOrEqual(0.88);
-    expect(recallAt(subset('kid'), RETRIEVAL.topK)).toBeGreaterThanOrEqual(0.9);
+    expect(recallAt(rows, 1)).toBeGreaterThanOrEqual(0.65);
+    expect(recallAt(rows, RETRIEVAL.topK)).toBeGreaterThanOrEqual(0.94);
+    expect(mrr(rows)).toBeGreaterThanOrEqual(0.77);
+    expect(recallAt(subset('paraphrase'), RETRIEVAL.topK)).toBeGreaterThanOrEqual(0.92);
+    expect(recallAt(subset('kid'), RETRIEVAL.topK)).toBeGreaterThanOrEqual(0.93);
   });
 
   // This eval runs the lexical fallback, so it checks the fallback threshold
@@ -109,6 +109,6 @@ describe('retrieval eval (lexical fallback embedder)', () => {
     const keep = rows.filter((r) => r.top >= t).length / rows.length;
     expect(keep).toBe(1);
     expect(groundedAccuracy(all, t)).toBeGreaterThanOrEqual(0.85);
-    expect(auc()).toBeGreaterThanOrEqual(0.72);
+    expect(auc()).toBeGreaterThanOrEqual(0.70);
   });
 });

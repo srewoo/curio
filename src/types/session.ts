@@ -28,6 +28,7 @@ export interface FollowUp {
 }
 
 import type { ErrorKind } from './mastery';
+import type { HintMeta } from '@/lib/tutor/hint-gate';
 
 export interface ChatTurn {
   readonly id: string;
@@ -44,6 +45,8 @@ export interface ChatTurn {
   readonly webSources?: readonly { readonly title: string; readonly url: string }[];
   // Gemini only: Google's Search Suggestions markup, shown in a sandboxed frame.
   readonly searchEntryHtml?: string;
+  // Hint-first state after this tutor reply (src/lib/tutor/hint-gate.ts).
+  readonly hint?: HintMeta;
 }
 
 export type PuzzleKind = 'mcq' | 'fill-blank' | 'true-false';

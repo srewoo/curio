@@ -91,9 +91,9 @@ export function PuzzleCard({
 
       <div className="mt-3.5 text-xs text-ink-3 text-center">
         {answered ? (
-          <button className="text-[#0F6E56] underline" onClick={onDone}>Continue</button>
+          <button className="text-sage-deep underline" onClick={onDone}>Continue</button>
         ) : (
-          <button className="text-[#0F6E56] underline" onClick={onDone}>Skip this puzzle</button>
+          <button className="text-sage-deep underline" onClick={onDone}>Skip this puzzle</button>
         )}
       </div>
     </div>

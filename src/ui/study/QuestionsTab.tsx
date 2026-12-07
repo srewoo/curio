@@ -6,6 +6,7 @@ import { bankStats } from '@/lib/bank/stats';
 import { importWorksheet, mimicQuestions } from '@/lib/assessment/from-source';
 import { moderatedSource, readSourceFile, type SourceText } from '@/lib/assessment/source-text';
 import { Rendered } from '@/ui/components/Rendered';
+import { TeacherPackPanel } from './TeacherPackPanel';
 
 type Mode = 'worksheet' | 'mimic';
 
@@ -113,6 +114,7 @@ export function QuestionsTab(): JSX.Element {
         )}
         {note && <p className="text-xs text-amber-ink mt-2" role="status">{note}</p>}
       </div>
+      <TeacherPackPanel entries={entries} onEntries={setEntries} />
     </div>
   );
 }

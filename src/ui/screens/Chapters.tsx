@@ -24,6 +24,21 @@ export function Chapters(): JSX.Element {
         Curio works best focused on one chapter at a time. The book is saved, so you can come back for the next chapter any time.
       </p>
 
+      {chapterChoices.wholeBook && (
+        <button
+          className="w-full text-left curio-card p-3.5 mb-3 bg-sage-tint border-sage-line hover:border-sage flex items-center gap-3"
+          onClick={() => void selectChapterSpan(whole, true)}
+        >
+          <div className="w-8 h-8 rounded-lg bg-sage text-sage-ink flex items-center justify-center flex-shrink-0"><Icon name="book" size={15} /></div>
+          <div className="flex-1 min-w-0">
+            <div className="text-sm font-medium text-ink">Learn the whole book</div>
+            <div className="text-xs text-ink-2 mt-0.5">
+              Pages {whole.startPage}–{whole.endPage} · ask about anything across all chapters (great for exam revision). Takes longer to prepare.
+            </div>
+          </div>
+        </button>
+      )}
+
       <div className="flex flex-col gap-2 max-h-[60vh] overflow-y-auto pr-1">
         {spans.map((span) => {
           const locked = chapterChoices.unavailable.has(span.id);
@@ -34,7 +49,7 @@ export function Chapters(): JSX.Element {
               disabled={locked}
               onClick={() => void selectChapterSpan(span)}
             >
-              <div className="w-8 h-8 rounded-lg bg-sage-tint text-[#0F6E56] flex items-center justify-center flex-shrink-0">
+              <div className="w-8 h-8 rounded-lg bg-sage-tint text-sage-deep flex items-center justify-center flex-shrink-0">
                 <Icon name={locked ? 'lock' : 'book'} size={15} />
               </div>
               <div className="flex-1 min-w-0">
