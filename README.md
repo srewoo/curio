@@ -76,11 +76,11 @@ npm run dev          # vite dev server / HMR
 
 **New in 1.3 (ideas adapted from DeepTutor):**
 * **Adaptive review schedule** (`src/lib/mastery/scheduler.ts`): FSRS-4.5 stability/difficulty model with per-concept-kind starting stability; ratings capped at "Good" so a lucky multiple-choice answer can't push a review out by months. Existing progress migrates.
-* **Learning path** (Study → My path): concepts in teaching order with "I can…" goals and prerequisites; the next step is re-planned locally from mastery (shore up a struggling concept's foundation first).
-* **Question bank** (Study → Questions): every quiz question kept with its score history; "keeps going wrong" list, miss-type breakdown, and a practice quiz from missed questions with no AI call.
+* **Learning path** (Learn → My path): concepts in teaching order with "I can…" goals and prerequisites; the next step is re-planned locally from mastery (shore up a struggling concept's foundation first).
+* **Question bank** (Learn → Questions): every quiz question kept with its score history; "keeps going wrong" list, miss-type breakdown, and a practice quiz from missed questions with no AI call.
 * **Worksheet import & sample-test practice**: photo/PDF/Word/text or pasted questions → moderated → either the teacher's own questions (kept only if the chapter answers them) or 5 new questions in the past test's style.
 * **Meaning-based grading**: short answers graded per rubric key point (shown as got / missing); fill-in-the-blank puzzles now actually check the answer (local match for case, typos, plurals and number forms, then a meaning check).
-* **Reading mode** (Study → Read): the chapter's pages rebuilt locally, side-by-side translation, tap-a-word meanings, sentence-highlighted read-aloud.
+* **Reading mode** (Learn → Read): the chapter's pages rebuilt locally, side-by-side translation, tap-a-word meanings, sentence-highlighted read-aloud.
 * **Cross-chapter memory**: a deterministic note of what was hard or mastered in other chapters, given to the tutor; parents see the exact text and can turn it off.
 * **"Show it step by step"**: a tutor answer becomes a 2–6 frame storyboard; each frame's Mermaid diagram must parse and its arithmetic must check, with one automatic redraft, before it's shown.
 * **Anki & calendar export** (Dashboard): flashcards as an Anki import file, upcoming review days as an `.ics` calendar.

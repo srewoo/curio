@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ChapterMastery, ConceptState } from '@/types/mastery';
-import { computeMastery, isMastered, isStruggling, pickExplainConcept } from './mastery';
+import { computeMastery, isMastered, isStruggling, pickExplainConcept, shouldWarnBeforeQuiz, unstudiedConcepts } from './mastery';
 
 const state = (...scores: number[]): ConceptState => ({
   attempts: scores.map((score, i) => ({ at: new Date(2026, 0, i + 1).toISOString(), score })),
@@ -59,5 +59,23 @@ describe('pickExplainConcept', () => {
 
   it('returns null without a chapter', () => {
     expect(pickExplainConcept(null)).toBeNull();
+  });
+});
+
+describe('quiz readiness', () => {
+  const concepts = ['a', 'b', 'c', 'd'].map((id) => ({ id, name: id, kind: 'idea' as const, front: 'f', back: 'b' }));
+  const ch = (states: Record<string, ConceptState>): ChapterMastery => ({ key: 'k', title: 'T', concepts, states, updatedAt: '' });
+
+  it('counts concepts never answered correctly as not yet studied', () => {
+    expect(unstudiedConcepts(ch({ a: state(1), b: state(0), c: state(0.4, 0.6) })).map((c) => c.id)).toEqual(['b', 'd']);
+    expect(unstudiedConcepts(null)).toEqual([]);
+  });
+
+  it('warns before a quiz only when more than half the ideas are unstudied', () => {
+    expect(shouldWarnBeforeQuiz(ch({}))).toBe(true);
+    expect(shouldWarnBeforeQuiz(ch({ a: state(1), b: state(1) }))).toBe(false);
+    expect(shouldWarnBeforeQuiz(ch({ a: state(1) }))).toBe(true);
+    expect(shouldWarnBeforeQuiz(null)).toBe(false);
+    expect(shouldWarnBeforeQuiz({ ...ch({}), concepts: [] })).toBe(false);
   });
 });

@@ -15,7 +15,7 @@ async function openChapter(page: import('@playwright/test').Page): Promise<void>
 
 test('study: learning path shows goals in order and recommends the first step', async ({ curio: page }) => {
   await openChapter(page);
-  await page.getByRole('button', { name: 'Study' }).click();
+  await page.getByRole('button', { name: 'Learn', exact: true }).click();
   await expect(page.getByText('I can explain how the sun makes water evaporate')).toBeVisible();
   await expect(page.getByText('Builds on: Evaporation')).toBeVisible();
   await expect(page.getByText('Next on your path.')).toBeVisible();
@@ -25,7 +25,7 @@ test('study: learning path shows goals in order and recommends the first step', 
 
 test('study: reader rebuilds pages, translates side by side, and looks up a word', async ({ curio: page }) => {
   await openChapter(page);
-  await page.getByRole('button', { name: 'Study' }).click();
+  await page.getByRole('button', { name: 'Learn', exact: true }).click();
   await page.getByRole('tab', { name: 'Read' }).click();
   await expect(page.getByText('Evaporation', { exact: true }).first()).toBeVisible();
   await page.getByRole('button', { name: 'Show translation' }).click();
@@ -38,12 +38,13 @@ test('study: reader rebuilds pages, translates side by side, and looks up a word
 test('study: a quiz lands in the question bank; a worksheet import becomes a practice quiz', async ({ curio: page }) => {
   await openChapter(page);
   await page.getByRole('button', { name: 'Test me' }).click();
+  await page.getByRole('button', { name: 'Quiz anyway' }).click(); // nothing learnt yet → soft nudge
   await page.getByText('Cold').first().click(); // wrong
   await page.getByText('Heat').nth(1).click(); // right
   await page.getByRole('button', { name: 'See my score' }).click();
   await page.getByRole('button', { name: 'Back to chat' }).last().click();
 
-  await page.getByRole('button', { name: 'Study' }).click();
+  await page.getByRole('button', { name: 'Learn', exact: true }).click();
   await page.getByRole('tab', { name: 'Questions' }).click();
   await expect(page.getByText('Keeps going wrong')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Practise 1 missed question' })).toBeVisible();

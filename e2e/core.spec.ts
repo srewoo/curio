@@ -34,6 +34,22 @@ test('placement check on a new chapter seeds what the child already knows', asyn
   await expect(page.getByText('Your starting point')).toBeVisible();
   await expect(page.getByText('You already know (1)')).toBeVisible();
   await expect(page.getByText("Let's learn (1)")).toBeVisible();
+
+  // Starting goes straight into teaching the first new idea.
+  await page.getByRole('button', { name: /^Start with / }).click();
+  await expect(page.getByText(TUTOR_ANSWER.split(' [p.')[0]!)).toBeVisible();
+});
+
+test('a new chapter leads with learning; an early quiz gets a soft nudge', async ({ curio: page }) => {
+  await uploadFile(page, 'water-cycle.txt', 'text/plain', Buffer.from(CHAPTER));
+  await page.getByRole('button', { name: 'Start learning' }).click();
+  await expect(page.getByRole('tab', { name: 'My path' })).toBeVisible();
+  await page.getByRole('button', { name: 'Back to chat' }).click();
+
+  await page.getByRole('button', { name: 'Test me' }).click();
+  await expect(page.getByText(/You haven't learnt \d+ of \d+ ideas yet/)).toBeVisible();
+  await page.getByRole('button', { name: 'Learn first' }).click();
+  await expect(page.getByRole('tab', { name: 'My path' })).toBeVisible();
 });
 
 test('library lists a chapter that was studied without a quiz', async ({ curio: page }) => {

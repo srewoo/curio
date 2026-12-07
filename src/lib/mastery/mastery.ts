@@ -50,3 +50,16 @@ export function pickExplainConcept(chapter: ChapterMastery | null): Concept | nu
   };
   return [...pool].sort((a, b) => rank(a) - rank(b))[0] ?? null;
 }
+
+// A concept counts as studied once the child has answered it at least half
+// right (placement, quiz, flashcard or explain-it-back).
+export function unstudiedConcepts(chapter: ChapterMastery | null): Concept[] {
+  if (!chapter) return [];
+  return chapter.concepts.filter((c) => !(chapter.states[c.id]?.attempts.some((a) => a.score >= 0.5) ?? false));
+}
+
+// Soft nudge before an end-of-chapter quiz: most of the chapter isn't learnt yet.
+export function shouldWarnBeforeQuiz(chapter: ChapterMastery | null): boolean {
+  const total = chapter?.concepts.length ?? 0;
+  return total > 0 && unstudiedConcepts(chapter).length * 2 > total;
+}

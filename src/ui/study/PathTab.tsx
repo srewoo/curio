@@ -3,7 +3,7 @@ import { useCurio } from '@/state/store';
 import type { LearningPath, RecommendationReason, StepStatus } from '@/types/path';
 import { loadPath, savePath } from '@/lib/path/store';
 import { generatePath } from '@/lib/path/generate';
-import { pathPercent, recommend, stepStatus } from '@/lib/path/path';
+import { pathPercent, recommend, stepStatus, teachPrompt } from '@/lib/path/path';
 
 const STATUS: Readonly<Record<StepStatus, { label: string; cls: string }>> = {
   mastered: { label: 'Mastered', cls: 'bg-sage-tint text-[#0F6E56]' },
@@ -58,7 +58,7 @@ export function PathTab(): JSX.Element {
   const name = (id: string): string => concepts.find((c) => c.id === id)?.name ?? id;
   const learn = (id: string): void => {
     backToChat();
-    void ask(`Teach me about "${name(id)}" from this chapter, step by step.`);
+    void ask(teachPrompt(name(id)));
   };
 
   return (

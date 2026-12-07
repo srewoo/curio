@@ -9,7 +9,7 @@ test('Back and Home work from any screen', async ({ curio: page }) => {
   await expect(page.getByText('We will learn about the water cycle.')).toBeVisible();
 
   // chat → study → settings, then Back twice retraces the path
-  await page.getByRole('button', { name: 'Study' }).click();
+  await page.getByRole('button', { name: 'Learn', exact: true }).click();
   await expect(page.getByRole('tab', { name: 'My path' })).toBeVisible();
   await page.getByRole('button', { name: 'Back to chat' }).click();
   await page.getByRole('button', { name: 'Settings' }).click();
@@ -28,6 +28,7 @@ test('Back and Home work from any screen', async ({ curio: page }) => {
   // A submitted quiz is never "Back"-able: Back from results skips it
   await page.getByRole('button', { name: 'Back to chat' }).click();
   await page.getByRole('button', { name: 'Test me' }).click();
+  await page.getByRole('button', { name: 'Quiz anyway' }).click(); // nothing learnt yet → soft nudge
   await page.getByText('Heat').first().click();
   await page.getByText('Heat').nth(1).click();
   await page.getByRole('button', { name: 'See my score' }).click();

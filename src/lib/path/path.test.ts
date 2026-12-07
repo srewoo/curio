@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ChapterMastery, Concept, ConceptState } from '@/types/mastery';
 import type { LearningPath } from '@/types/path';
-import { pathPercent, recommend, repairPath, stepStatus } from './path';
+import { pathPercent, recommend, repairPath, stepStatus, teachPrompt } from './path';
 
 const now = new Date('2026-05-01T10:00:00Z');
 const past = '2026-04-01T10:00:00Z';
@@ -67,5 +67,11 @@ describe('recommend', () => {
     const all = Object.fromEntries(concepts.map((c) => [c.id, st([1, 1, 1])]));
     expect(recommend(path, chapter(all), now)).toEqual({ conceptId: null, reason: 'done' });
     expect(pathPercent(path, chapter(all))).toBe(100);
+  });
+});
+
+describe('teachPrompt', () => {
+  it('asks the tutor to teach one concept step by step', () => {
+    expect(teachPrompt('Evaporation')).toBe('Teach me about "Evaporation" from this chapter, step by step.');
   });
 });

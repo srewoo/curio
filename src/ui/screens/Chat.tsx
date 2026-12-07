@@ -8,6 +8,7 @@ import { PuzzleCard } from './Puzzle';
 import { chatToMarkdown, downloadText, safeFileName } from '@/lib/export/markdown';
 import { useStoryboard } from '@/ui/hooks/useStoryboard';
 import { StoryPlayer } from '@/ui/components/StoryPlayer';
+import { shouldWarnBeforeQuiz, unstudiedConcepts } from '@/lib/mastery/mastery';
 
 const SHOW_ANSWER = 'Please show me the full worked answer now.';
 
@@ -18,11 +19,13 @@ export function Chat(): JSX.Element {
     summary, history, thinking, turnsUntilPuzzle, puzzle, ask, dismissPuzzle, notePuzzleResult, startAssessment,
     clearChapter, backToLibrary, settings, streamingText, concepts, chapterKey, explainTarget, startExplain,
     cancelExplain, startReview, sourcesFor, canPlace, startPlacement, bookKey, openBookChapters, ingestNote, openStudy,
+    mastery,
   } = useCurio();
   const storyboard = useStoryboard();
   const [noteDismissed, setNoteDismissed] = useState(false);
   const [input, setInput] = useState('');
   const [placementDismissed, setPlacementDismissed] = useState(false);
+  const [quizNudge, setQuizNudge] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
   const dictation = useDictation(settings.language, setInput);
   const hintMode = effectiveTutorMode(settings) === 'hints';
@@ -35,6 +38,13 @@ export function Chat(): JSX.Element {
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [history.length, thinking, puzzle, streamingText]);
+
+  // Learn before testing: nudge (never block) when most ideas aren't learnt yet.
+  function testMe(): void {
+    if (shouldWarnBeforeQuiz(mastery)) return setQuizNudge(true);
+    void startAssessment();
+  }
+  const unstudied = unstudiedConcepts(mastery).length;
 
   function submit(text: string): void {
     const trimmed = text.trim();
@@ -59,6 +69,11 @@ export function Chat(): JSX.Element {
             <Icon name="book" size={13} /> Chapters
           </button>
         )}
+        {chapterKey && (
+          <button className="curio-btn py-1.5 px-3 text-xs" onClick={openStudy} disabled={thinking} title="Your learning path, reading mode and question bank">
+            <Icon name="book" size={13} /> Learn
+          </button>
+        )}
         {history.length > 0 && (
           <button
             className="curio-btn py-1.5 px-3 text-xs"
@@ -73,12 +88,7 @@ export function Chat(): JSX.Element {
             <Icon name="cards" size={13} /> Cards
           </button>
         )}
-        {chapterKey && (
-          <button className="curio-btn py-1.5 px-3 text-xs" onClick={openStudy} disabled={thinking} title="Learning path, reading mode and question bank">
-            <Icon name="book" size={13} /> Study
-          </button>
-        )}
-        <button className="curio-btn py-1.5 px-3 text-xs" onClick={() => void startAssessment()} disabled={thinking} title="Take an end-of-chapter quiz">
+        <button className="curio-btn py-1.5 px-3 text-xs" onClick={testMe} disabled={thinking} title="Take an end-of-chapter quiz">
           <Icon name="bulb" size={13} /> Test me
         </button>
         <button
@@ -98,14 +108,28 @@ export function Chat(): JSX.Element {
         </div>
       )}
 
+      {quizNudge && (
+        <div className="curio-card p-4 mb-3 flex items-center gap-3 bg-amber-tint border-amber-ink/30" role="status">
+          <div className="flex-1">
+            <div className="text-sm font-medium">You haven't learnt {unstudied} of {concepts.length} ideas yet</div>
+            <div className="text-xs text-ink-2 mt-0.5">The quiz covers the whole chapter. Learning first usually goes better.</div>
+          </div>
+          <button className="curio-btn" onClick={() => { setQuizNudge(false); void startAssessment(); }}>Quiz anyway</button>
+          <button className="curio-btn curio-btn-primary" onClick={() => { setQuizNudge(false); openStudy(); }}>Learn first</button>
+        </div>
+      )}
+
       {canPlace && !placementDismissed && (
         <div className="curio-card p-4 mb-3 flex items-center gap-3 bg-sage-tint border-sage-line">
           <div className="flex-1">
-            <div className="text-sm font-medium">New chapter! Take a 1-minute check first?</div>
-            <div className="text-xs text-ink-2 mt-0.5">Curio will skip what you already know and focus on the rest. There's no score.</div>
+            <div className="text-sm font-medium">New chapter! Ready to learn it?</div>
+            <div className="text-xs text-ink-2 mt-0.5">
+              Curio will teach the key ideas one at a time. Already know some? A 1-minute check (no score) skips those.
+            </div>
           </div>
           <button className="curio-btn" onClick={() => setPlacementDismissed(true)}>Not now</button>
-          <button className="curio-btn curio-btn-primary" onClick={() => void startPlacement()}>Start check</button>
+          <button className="curio-btn" onClick={() => void startPlacement()}>Start check</button>
+          <button className="curio-btn curio-btn-primary" onClick={() => { setPlacementDismissed(true); openStudy(); }}>Start learning</button>
         </div>
       )}
 

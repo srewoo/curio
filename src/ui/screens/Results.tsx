@@ -4,6 +4,7 @@ import { Icon } from '@/ui/components/Icon';
 import { Rendered } from '@/ui/components/Rendered';
 import type { ErrorKind } from '@/types/mastery';
 import { placementSplit } from '@/lib/mastery/placement';
+import { teachPrompt } from '@/lib/path/path';
 
 // Why an answer missed, and what helps — told to the child, not just a score.
 const ERROR_HELP: Record<ErrorKind, { label: string; tip: string }> = {
@@ -16,10 +17,16 @@ const ERROR_HELP: Record<ErrorKind, { label: string; tip: string }> = {
 // Graded results (PRD progress feature): overall score, rating out of 10, a
 // short summary, and per-question feedback.
 export function Results(): JSX.Element {
-  const { assessmentResult, priorProgress, backToChat, startAssessment, clearChapter, assessmentKind, concepts } = useCurio();
+  const { assessmentResult, priorProgress, backToChat, startAssessment, clearChapter, assessmentKind, concepts, ask } = useCurio();
   if (assessmentResult && assessmentKind === 'placement') {
     const { known, toLearn } = placementSplit(assessmentResult.items, concepts);
-    return <PlacementResults known={known.map((c) => c.name)} toLearn={toLearn.map((c) => c.name)} onStart={backToChat} />;
+    // Go straight into teaching the first new idea, not an empty chat.
+    const first = toLearn[0];
+    const onStart = (): void => {
+      backToChat();
+      if (first) void ask(teachPrompt(first.name));
+    };
+    return <PlacementResults known={known.map((c) => c.name)} toLearn={toLearn.map((c) => c.name)} onStart={onStart} />;
   }
   if (!assessmentResult) {
     return (
@@ -145,7 +152,9 @@ function PlacementResults({ known, toLearn, onStart }: { known: string[]; toLear
         </div>
       )}
       <div className="flex justify-end mt-5">
-        <button className="curio-btn curio-btn-primary" onClick={onStart}>Start learning</button>
+        <button className="curio-btn curio-btn-primary" onClick={onStart}>
+          {toLearn.length > 0 ? `Start with ${toLearn[0]}` : 'Back to chat'}
+        </button>
       </div>
     </div>
   );

@@ -70,3 +70,8 @@ export function pathPercent(path: LearningPath, chapter: ChapterMastery | null):
   const done = path.steps.filter((s) => isMastered(chapter?.states[s.conceptId])).length;
   return Math.round((done / path.steps.length) * 100);
 }
+
+// The tutor request behind every "Learn" action (path step, placement results).
+export function teachPrompt(conceptName: string): string {
+  return `Teach me about "${conceptName}" from this chapter, step by step.`;
+}
