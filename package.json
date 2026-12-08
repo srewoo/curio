@@ -1,6 +1,6 @@
 {
   "name": "curio",
-  "version": "1.4",
+  "version": "1.5",
   "private": true,
   "type": "module",
   "description": "Curio — a private, grounded, age-appropriate AI chapter tutor (Chrome MV3 extension).",
